@@ -1,0 +1,467 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ThinkingOrb } from 'thinking-orbs';
+import { Input } from '@/components/ui/input';
+
+const STATUS = [
+  ['new', 'Новая'], ['accepted', 'Принята'], ['in_progress', 'В работе'],
+  ['waiting_client', 'Ожидает клиента'], ['resolved', 'Решена'], ['closed', 'Закрыта'],
+];
+const ROLE_LABELS = { owner: 'Владелец', admin: 'Администратор', agent: 'Специалист' };
+
+export default function AdminPage() {
+  const [authMode, setAuthMode] = useState('checking');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [loginNotice, setLoginNotice] = useState('');
+  const [setupForm, setSetupForm] = useState({ username: 'owner', display_name: '', password: '', confirm: '', setup_token: '' });
+  const [setupTokenRequired, setSetupTokenRequired] = useState(false);
+  const [setupAllowed, setSetupAllowed] = useState(true);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [tickets, setTickets] = useState([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [drafts, setDrafts] = useState({});
+  const [filter, setFilter] = useState('all');
+  const [aiStatus, setAiStatus] = useState(null);
+  const [aiSettings, setAiSettings] = useState({ enabled: true, provider: 'deepseek', base_url: 'https://api.deepseek.com', model: 'deepseek-flash', instructions: '', api_key: '', clear_api_key: false });
+  const [savingAI, setSavingAI] = useState(false);
+  const [testingAI, setTestingAI] = useState(false);
+  const [toast, setToast] = useState('');
+  const [notificationPermission, setNotificationPermission] = useState('default');
+  const [passwordForm, setPasswordForm] = useState({ current_password: '', new_password: '', confirm: '' });
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [newUser, setNewUser] = useState({ username: '', display_name: '', password: '', role: 'agent' });
+  const [adminUsers, setAdminUsers] = useState([]);
+  const [userSaving, setUserSaving] = useState(false);
+  const [userError, setUserError] = useState('');
+  const [resetTarget, setResetTarget] = useState(null);
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetPasswordConfirm, setResetPasswordConfirm] = useState('');
+  const [resetSaving, setResetSaving] = useState(false);
+  const knownTicketIds = useRef(null);
+
+  const loadAIStatus = useCallback(async () => {
+    try {
+      const response = await fetch('/api/admin/ai-status', { cache: 'no-store' });
+      if (response.ok) {
+        const data = await response.json();
+        setAiStatus(data);
+        setAiSettings({ enabled: data.enabled, provider: data.provider, base_url: data.baseUrl, model: data.model, instructions: data.instructions || '', api_key: '', clear_api_key: false });
+      }
+    } catch { /* inbox remains available */ }
+  }, []);
+
+  const loadTickets = useCallback(async (notifyAboutNew = false) => {
+    const response = await fetch('/api/admin/tickets', { cache: 'no-store' });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Не удалось загрузить заявки.');
+    const nextTickets = data.tickets || [];
+    if (knownTicketIds.current && notifyAboutNew) {
+      const fresh = nextTickets.filter((ticket) => !knownTicketIds.current.has(ticket.id));
+      if (fresh.length > 0) {
+        const notice = fresh.length === 1 ? `Новая подтверждённая заявка: ${fresh[0].subject}` : `Новых заявок: ${fresh.length}`;
+        setToast(notice);
+        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+          new Notification('КИТ Support AI', { body: notice, tag: `kit-ticket-${fresh[0].id}` });
+        }
+      }
+    }
+    knownTicketIds.current = new Set(nextTickets.map((ticket) => ticket.id));
+    setTickets(nextTickets);
+    setDrafts((old) => {
+      const next = { ...old };
+      for (const ticket of nextTickets) if (!(ticket.id in next)) next[ticket.id] = ticket.admin_reply || '';
+      return next;
+    });
+  }, []);
+
+  const loadUsers = useCallback(async () => {
+    const response = await fetch('/api/admin/users', { cache: 'no-store' });
+    if (!response.ok) return;
+    const data = await response.json();
+    setAdminUsers(data.users || []);
+  }, []);
+
+  const enterWorkspace = useCallback(async (user) => {
+    setCurrentUser(user);
+    await loadTickets(false);
+    setIsLoggedIn(true);
+    setAuthMode('ready');
+    await loadAIStatus();
+    if (user?.role === 'owner') await loadUsers();
+  }, [loadTickets, loadAIStatus, loadUsers]);
+
+  useEffect(() => {
+    let active = true;
+    async function initialize() {
+      try {
+        const meResponse = await fetch('/api/admin/me', { cache: 'no-store' });
+        if (meResponse.ok) {
+          const me = await meResponse.json();
+          if (active) await enterWorkspace(me.user);
+          return;
+        }
+        const setupResponse = await fetch('/api/admin/setup-status', { cache: 'no-store' });
+        const setupData = await setupResponse.json();
+        if (!setupResponse.ok) throw new Error(setupData.error || 'Не удалось проверить состояние админки.');
+        if (active) {
+          setSetupTokenRequired(Boolean(setupData.setupTokenRequired));
+          setSetupAllowed(setupData.setupAllowed !== false);
+          setAuthMode(setupData.setupRequired ? 'setup' : 'login');
+        }
+      } catch (initError) {
+        if (active) { setError(initError.message); setAuthMode('blocked'); }
+      }
+    }
+    initialize();
+    if (typeof window !== 'undefined' && 'Notification' in window) setNotificationPermission(Notification.permission);
+    return () => { active = false; };
+  }, [enterWorkspace]);
+
+  useEffect(() => {
+    if (!isLoggedIn) return undefined;
+    const timer = window.setInterval(() => loadTickets(true).catch((err) => setError(err.message)), 10000);
+    return () => window.clearInterval(timer);
+  }, [isLoggedIn, loadTickets]);
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = window.setTimeout(() => setToast(''), 6500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  async function login(event) {
+    event.preventDefault(); setBusy(true); setError('');
+    try {
+      const response = await fetch('/api/admin/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Ошибка входа.');
+      setPassword('');
+      await enterWorkspace(data.user);
+    } catch (loginError) { setError(loginError.message || 'Не удалось войти.'); }
+    finally { setBusy(false); }
+  }
+
+  async function setupOwner(event) {
+    event.preventDefault(); setBusy(true); setError('');
+    if (setupForm.password !== setupForm.confirm) { setError('Пароли не совпадают.'); setBusy(false); return; }
+    try {
+      const response = await fetch('/api/admin/setup', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: setupForm.username, display_name: setupForm.display_name, password: setupForm.password, setup_token: setupForm.setup_token }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Не удалось создать владельца.');
+      setSetupForm({ username: 'owner', display_name: '', password: '', confirm: '', setup_token: '' });
+      await enterWorkspace(data.user);
+      setToast('Владелец панели создан. Теперь можно приглашать сотрудников.');
+    } catch (setupError) { setError(setupError.message || 'Ошибка первоначальной настройки.'); }
+    finally { setBusy(false); }
+  }
+
+  async function updateTicket(id, changes) {
+    setBusy(true); setError('');
+    try {
+      const response = await fetch(`/api/admin/tickets/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Не удалось сохранить изменения.');
+      await loadTickets(false);
+      setToast('Изменения по заявке сохранены.');
+    } catch (updateError) { setError(updateError.message || 'Ошибка сохранения.'); }
+    finally { setBusy(false); }
+  }
+
+  async function saveAISettings(event) {
+    event.preventDefault(); setSavingAI(true); setError('');
+    try {
+      const response = await fetch('/api/admin/ai-status', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(aiSettings),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Не удалось сохранить настройки ИИ.');
+      await loadAIStatus(); setAiSettings((old) => ({ ...old, api_key: '', clear_api_key: false })); setToast(data.keySaved ? 'Настройки и новый API-ключ сохранены.' : data.keyCleared ? 'API-ключ удалён.' : 'Настройки ИИ-агента сохранены.');
+    } catch (saveError) { setError(saveError.message || 'Ошибка сохранения настроек ИИ.'); }
+    finally { setSavingAI(false); }
+  }
+
+  async function testAIConnection() {
+    setTestingAI(true); setError('');
+    try {
+      const response = await fetch('/api/admin/ai-test', { method: 'POST' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Не удалось проверить подключение ИИ.');
+      setToast(data.message || `Подключение работает: ${data.provider} · ${data.model}`);
+    } catch (testError) {
+      setError(testError.message || 'Ошибка проверки подключения ИИ.');
+    } finally {
+      setTestingAI(false);
+    }
+  }
+
+  async function changeOwnPassword(event) {
+    event.preventDefault(); setPasswordSaving(true); setUserError('');
+    if (passwordForm.new_password !== passwordForm.confirm) { setUserError('Новый пароль и подтверждение не совпадают.'); setPasswordSaving(false); return; }
+    try {
+      const response = await fetch('/api/admin/account/password', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ current_password: passwordForm.current_password, new_password: passwordForm.new_password }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Не удалось изменить пароль.');
+      setPasswordForm({ current_password: '', new_password: '', confirm: '' });
+      await fetch('/api/admin/logout', { method: 'POST' });
+      setIsLoggedIn(false); setCurrentUser(null); setTickets([]); setAuthMode('login');
+      setUsername(currentUser?.username || '');
+      setLoginNotice('Пароль успешно изменён. Войдите повторно с новым паролем.');
+    } catch (changeError) { setUserError(changeError.message); }
+    finally { setPasswordSaving(false); }
+  }
+
+  async function createStaffAccount(event) {
+    event.preventDefault(); setUserSaving(true); setUserError('');
+    try {
+      const response = await fetch('/api/admin/users', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newUser),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Не удалось создать учётную запись.');
+      setNewUser({ username: '', display_name: '', password: '', role: 'agent' });
+      await loadUsers(); setToast(`Учётная запись ${data.user.username} создана.`);
+    } catch (createError) { setUserError(createError.message); }
+    finally { setUserSaving(false); }
+  }
+
+  async function toggleStaff(user) {
+    setUserError('');
+    try {
+      const response = await fetch(`/api/admin/users/${user.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'toggle_active', is_active: !user.is_active }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Не удалось изменить доступ.');
+      await loadUsers(); setToast(user.is_active ? 'Доступ сотрудника отключён.' : 'Доступ сотрудника восстановлен.');
+    } catch (toggleError) { setUserError(toggleError.message); }
+  }
+
+  async function resetStaffPassword(event, userId) {
+    event.preventDefault();
+    setUserError('');
+    if (resetPassword !== resetPasswordConfirm) { setUserError('Новый пароль и подтверждение не совпадают.'); return; }
+    setResetSaving(true);
+    try {
+      const response = await fetch(`/api/admin/users/${userId}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reset_password', new_password: resetPassword }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Не удалось изменить пароль сотрудника.');
+      setResetTarget(null); setResetPassword(''); setResetPasswordConfirm('');
+      setToast('Пароль сотрудника обновлён. Его текущие сессии завершены. Передайте новый пароль безопасным способом.');
+      await loadUsers();
+    } catch (resetError) { setUserError(resetError.message); }
+    finally { setResetSaving(false); }
+  }
+
+  async function enableNotifications() {
+    if (!('Notification' in window)) { setToast('Системные уведомления не поддерживаются. Новые заявки всё равно появятся внутри панели.'); return; }
+    const permission = await Notification.requestPermission();
+    setNotificationPermission(permission);
+    setToast(permission === 'granted' ? 'Уведомления браузера включены.' : 'Разрешение не выдано. Уведомления останутся внутри панели.');
+  }
+
+  async function logout() {
+    try { await fetch('/api/admin/logout', { method: 'POST' }); } catch { /* cookie expires */ }
+    knownTicketIds.current = null; setIsLoggedIn(false); setCurrentUser(null); setTickets([]); setAiStatus(null); setAuthMode('login');
+  }
+
+  if (authMode === 'checking') {
+    return <main className="admin-shell login-shell"><section className="login-card"><div className="brand-mark">K</div><h1>Проверяем доступ…</h1><p className="muted">Подключаем защищённую рабочую панель.</p></section></main>;
+  }
+
+  if (!isLoggedIn) {
+    return (
+      <main className="admin-shell login-shell">
+        <a className="back-link" href="/">← Вернуться на сайт</a>
+        <section className="login-card">
+          <div className="brand-mark">K</div>
+          <div className="section-kicker">ЗАЩИЩЁННАЯ ЗОНА СОТРУДНИКОВ</div>
+          {authMode === 'setup' ? (
+            <>
+              <h1>Создайте владельца панели</h1>
+              <p className="muted">Это первоначальная настройка. Вы станете владельцем и сможете создавать учётные записи другим сотрудникам прямо на сайте.</p>
+              {!setupAllowed && <div className="error-box" role="alert">Для безопасной первоначальной настройки на опубликованном сайте владелец должен задать INITIAL_OWNER_SETUP_TOKEN в серверных переменных окружения и перезагрузить приложение.</div>}
+              <form onSubmit={setupOwner} className="ticket-form">
+                {setupTokenRequired && <label>Одноразовый код первоначальной настройки<Input required type="password" autoComplete="off" value={setupForm.setup_token} onChange={(e) => setSetupForm((old) => ({ ...old, setup_token: e.target.value }))} placeholder="Код, заданный владельцем сайта" /></label>}
+                <label>Имя владельца<Input required minLength={2} maxLength={100} value={setupForm.display_name} onChange={(e) => setSetupForm((old) => ({ ...old, display_name: e.target.value }))} placeholder="Например, Александр" /></label>
+                <label>Логин<Input required minLength={3} maxLength={40} value={setupForm.username} onChange={(e) => setSetupForm((old) => ({ ...old, username: e.target.value.toLowerCase() }))} placeholder="owner" autoComplete="username" /></label>
+                <label>Пароль<Input required type="password" minLength={12} value={setupForm.password} onChange={(e) => setSetupForm((old) => ({ ...old, password: e.target.value }))} placeholder="Не менее 12 символов, буквы и цифры" autoComplete="new-password" /></label>
+                <label>Повторите пароль<Input required type="password" value={setupForm.confirm} onChange={(e) => setSetupForm((old) => ({ ...old, confirm: e.target.value }))} placeholder="Повторите пароль" autoComplete="new-password" /></label>
+                {error && <div className="error-box" role="alert">{error}</div>}
+                <button className="primary-button" disabled={busy || !setupAllowed}>{busy ? 'Создаём панель…' : 'Создать владельца и открыть админку ↗'}</button>
+              </form>
+              <p className="small-note">Пароль будет храниться в базе в виде криптографического хеша. Повторно посмотреть его нельзя, но владелец сможет изменить его в настройках.</p>
+            </>
+          ) : authMode === 'blocked' ? (
+            <><h1>Панель не настроена</h1><p className="muted">{error}</p><p className="small-note">Сначала выполните SQL-файл <b>supabase/migrate_v3_workflow.sql</b> в Supabase, затем обновите эту страницу.</p><button className="secondary-button" onClick={() => window.location.reload()}>Проверить ещё раз ↻</button></>
+          ) : (
+            <>
+              <h1>Панель обработки заявок</h1>
+              <p className="muted">Войдите под своей учётной записью, чтобы просматривать обращения, контролировать диалоги ИИ и отвечать клиентам.</p>
+              {loginNotice && <div className="success-inline" role="status">{loginNotice}</div>}
+              <form onSubmit={login} className="ticket-form">
+                <label>Логин<Input required autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Ваш логин" /></label>
+                <label>Пароль<Input required autoComplete="current-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Ваш пароль" /></label>
+                {error && <div className="error-box" role="alert">{error}</div>}
+                <button className="primary-button" disabled={busy}>{busy ? 'Проверяем…' : 'Войти в рабочую панель ↗'}</button>
+              </form>
+              <p className="small-note">Нет доступа? Попросите владельца создать для вас учётную запись.</p>
+            </>
+          )}
+        </section>
+      </main>
+    );
+  }
+
+  const visible = tickets.filter((ticket) => filter === 'all' || ticket.status === filter);
+  const newCount = tickets.filter((ticket) => ticket.status === 'new').length;
+  const openCount = tickets.filter((ticket) => !['resolved', 'closed'].includes(ticket.status)).length;
+  const aiEnabled = Boolean(aiStatus?.configured && aiStatus?.enabled);
+
+  return (
+    <main className="admin-shell">
+      <nav className="topbar">
+        <a className="brand" href="/"><span className="brand-mark">K</span><span>КИТ <b>Support AI</b></span></a>
+        <div className="topbar-actions"><a href="/" className="nav-link">Открыть публичную форму ↗</a><a href="#account-settings" className="nav-link">Настройки доступа</a><button className="text-button" onClick={logout}>Выйти</button></div>
+      </nav>
+
+      {toast && <div className="admin-toast" role="status"><span className="toast-dot" />{toast}<button onClick={() => setToast('')} aria-label="Закрыть уведомление">×</button></div>}
+
+      <section className="admin-header">
+        <div><div className="section-kicker">РАБОЧЕЕ ПРОСТРАНСТВО · {ROLE_LABELS[currentUser?.role] || 'Сотрудник'}</div><h1>Обработка заявок</h1><p className="muted">Здравствуйте, {currentUser?.display_name || currentUser?.username}. Новая заявка появляется здесь после того, как клиент ответил на уточнения ИИ и подтвердил сводку.</p></div>
+        <div className="admin-header-actions"><button className="secondary-button" onClick={() => loadTickets(false).catch((err) => setError(err.message))} disabled={busy}>Обновить ↻</button><button className="secondary-button" onClick={enableNotifications}>Уведомления {notificationPermission === 'granted' ? 'включены ✓' : 'включить'}</button></div>
+      </section>
+
+      <section className="agent-status-card">
+        <div className="agent-status-orb"><ThinkingOrb state={aiEnabled ? 'breathing' : 'listening'} size={20} theme="light" /></div>
+        <div className="agent-status-copy"><b>ИИ-координатор</b><span>{aiEnabled ? `Подключён · ${aiStatus.provider} · ${aiStatus.model}` : aiStatus?.enabled === false ? 'ИИ-агент отключён в настройках' : 'Демо-режим · требуется API-ключ'}</span></div>
+        <span className={`agent-status-pill ${aiEnabled ? 'is-ready' : 'is-demo'}`}>{aiEnabled ? 'Активен' : 'Демо-режим'}</span>
+      </section>
+
+      <section className="agent-settings-card">
+        <div className="agent-settings-heading"><div><div className="section-kicker">КОНФИГУРАЦИЯ АГЕНТА</div><h2>Настройки ИИ</h2><p className="muted">Настройте провайдера, модель, API-ключ и правила диалога прямо здесь. Ключ шифруется на сервере перед сохранением в базе.</p></div><span className="settings-lock">Ключ API не отображается</span></div>
+        <form className="agent-settings-form" onSubmit={saveAISettings}>
+          <div className="field-row">
+            <label>Провайдер<select disabled={currentUser?.role === 'agent'} value={aiSettings.provider} onChange={(e) => setAiSettings((old) => ({ ...old, provider: e.target.value }))}><option value="deepseek">DeepSeek</option><option value="openai-compatible">OpenAI-совместимый API</option></select></label>
+            <label>Модель<Input readOnly={currentUser?.role === 'agent'} value={aiSettings.model} onChange={(e) => setAiSettings((old) => ({ ...old, model: e.target.value }))} placeholder="deepseek-flash" maxLength={120} required /></label>
+          </div>
+          <label>API Base URL<Input readOnly={currentUser?.role === 'agent'} type="url" value={aiSettings.base_url} onChange={(e) => setAiSettings((old) => ({ ...old, base_url: e.target.value }))} placeholder="https://api.deepseek.com" required /></label>
+          <label>API-ключ провайдера<Input readOnly={currentUser?.role === 'agent'} type="password" autoComplete="new-password" value={aiSettings.api_key} onChange={(e) => setAiSettings((old) => ({ ...old, api_key: e.target.value, clear_api_key: false }))} placeholder={aiStatus?.hasStoredApiKey ? 'Ключ сохранён — оставьте пустым, чтобы не менять' : 'Вставьте API-ключ DeepSeek'} /></label>
+          {aiStatus?.keyError && <div className="error-box" role="alert">{aiStatus.keyError}</div>}
+          {aiStatus?.hasStoredApiKey && aiStatus?.keySource !== 'environment' && currentUser?.role !== 'agent' && <label className="agent-toggle"><input type="checkbox" checked={Boolean(aiSettings.clear_api_key)} onChange={(e) => setAiSettings((old) => ({ ...old, clear_api_key: e.target.checked, api_key: '' }))} /><span><b>Удалить сохранённый API-ключ</b><small>После удаления агент перейдёт в деморежим, если ключ не задан в переменных сервера.</small></span></label>}
+          <p className="small-note">Ключ шифруется на сервере перед записью в базу и никогда не возвращается в браузер. Для шифрования используется SESSION_SECRET. Ключ, сохранённый через админку, имеет приоритет над резервным ключом из серверных переменных.</p>
+          <label>Инструкции ИИ-координатору<textarea rows={4} maxLength={4000} readOnly={currentUser?.role === 'agent'} value={aiSettings.instructions} onChange={(e) => setAiSettings((old) => ({ ...old, instructions: e.target.value }))} placeholder="Например: задавай максимум два вопроса за раз, пиши простым языком, не запрашивай пароли и токены…" /></label>
+          <label className="agent-toggle"><input type="checkbox" disabled={currentUser?.role === 'agent'} checked={aiSettings.enabled} onChange={(e) => setAiSettings((old) => ({ ...old, enabled: e.target.checked }))} /><span><b>Использовать ИИ-координатора</b><small>Если выключить или API недоступен, приложение явно переключится в демонстрационный режим.</small></span></label>
+          <div className="agent-settings-footer"><span className="small-note">{aiStatus?.keySource === 'environment' ? 'API-ключ задан в серверных переменных.' : aiStatus?.keySource === 'database' ? 'API-ключ сохранён в зашифрованном виде.' : 'API-ключ не настроен. Вставьте его в поле выше.'}</span><div className="agent-settings-actions"><button className="secondary-button" type="button" onClick={testAIConnection} disabled={testingAI || savingAI || currentUser?.role === 'agent'}>{testingAI ? 'Проверяем…' : 'Проверить подключение'}</button><button className="primary-button" disabled={savingAI || testingAI || currentUser?.role === 'agent'}>{savingAI ? 'Сохраняем…' : 'Сохранить настройки'} ↗</button></div></div>
+        </form>
+      </section>
+
+      <section className="account-settings-card" id="account-settings">
+        <div className="agent-settings-heading"><div><div className="section-kicker">УЧЁТНАЯ ЗАПИСЬ</div><h2>Настройки доступа</h2><p className="muted">Пароль и доступ к админке теперь управляются через этот интерфейс — без редактирования .env.local.</p></div><span className="settings-lock">{currentUser?.username}</span></div>
+        <form className="agent-settings-form account-password-form" onSubmit={changeOwnPassword}>
+          <h3>Изменить мой пароль</h3>
+          <div className="field-row">
+            <label>Текущий пароль<Input type="password" autoComplete="current-password" required value={passwordForm.current_password} onChange={(e) => setPasswordForm((old) => ({ ...old, current_password: e.target.value }))} /></label>
+            <label>Новый пароль<Input type="password" autoComplete="new-password" minLength={12} required value={passwordForm.new_password} onChange={(e) => setPasswordForm((old) => ({ ...old, new_password: e.target.value }))} placeholder="Не менее 12 символов" /></label>
+          </div>
+          <label>Повторите новый пароль<Input type="password" autoComplete="new-password" minLength={12} required value={passwordForm.confirm} onChange={(e) => setPasswordForm((old) => ({ ...old, confirm: e.target.value }))} /></label>
+          <div className="agent-settings-footer"><span className="small-note">Пароль хранится в виде хеша, восстановить его нельзя — только сменить.</span><button className="secondary-button" disabled={passwordSaving}>{passwordSaving ? 'Сохраняем…' : 'Изменить пароль'}</button></div>
+        </form>
+
+        {currentUser?.role === 'owner' && (
+          <div className="staff-management">
+            <div className="staff-management-heading"><div><h3>Доступ сотрудникам</h3><p className="muted">Создавайте отдельные логины и пароли для коллег. Доступ можно отключить в любой момент.</p></div><span>{adminUsers.length} учётных записей</span></div>
+            <form className="agent-settings-form staff-create-form" onSubmit={createStaffAccount}>
+              <div className="field-row">
+                <label>Имя сотрудника<Input required minLength={2} maxLength={100} value={newUser.display_name} onChange={(e) => setNewUser((old) => ({ ...old, display_name: e.target.value }))} placeholder="Имя и фамилия" /></label>
+                <label>Логин<Input required minLength={3} maxLength={40} value={newUser.username} onChange={(e) => setNewUser((old) => ({ ...old, username: e.target.value.toLowerCase() }))} placeholder="ivan.petrov" /></label>
+              </div>
+              <div className="field-row">
+                <label>Временный пароль<Input required type="password" minLength={12} value={newUser.password} onChange={(e) => setNewUser((old) => ({ ...old, password: e.target.value }))} placeholder="Не менее 12 символов" /></label>
+                <label>Роль<select value={newUser.role} onChange={(e) => setNewUser((old) => ({ ...old, role: e.target.value }))}><option value="agent">Специалист — работа с заявками</option><option value="admin">Администратор — заявки и настройки ИИ</option></select></label>
+              </div>
+              <div className="staff-create-footer"><span className="small-note">Владелец — это ты. Новым сотрудникам выдаются роли с ограниченными правами.</span><button className="primary-button" disabled={userSaving}>{userSaving ? 'Создаём…' : 'Создать доступ ↗'}</button></div>
+            </form>
+            <div className="staff-list">
+              {adminUsers.map((user) => (
+                <div className="staff-row" key={user.id}>
+                  <div className="staff-avatar">{(user.display_name || user.username).slice(0, 1).toUpperCase()}</div>
+                  <div className="staff-identity"><b>{user.display_name}</b><span>@{user.username} · {ROLE_LABELS[user.role]}</span></div>
+                  <span className={`staff-state ${user.is_active ? 'active' : 'inactive'}`}>{user.is_active ? 'Активен' : 'Доступ закрыт'}</span>
+                  {user.role !== 'owner' && <>
+                    <button className="text-button" type="button" onClick={() => { setResetTarget(resetTarget === user.id ? null : user.id); setResetPassword(''); setResetPasswordConfirm(''); setUserError(''); }}>{resetTarget === user.id ? 'Отмена' : 'Сменить пароль'}</button>
+                    <button className="text-button" type="button" onClick={() => toggleStaff(user)}>{user.is_active ? 'Отключить' : 'Включить'}</button>
+                  </>}
+                  {resetTarget === user.id && <form className="staff-reset-form" onSubmit={(event) => resetStaffPassword(event, user.id)}>
+                    <label>Новый пароль<Input type="password" required minLength={12} value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} placeholder="Не менее 12 символов" /></label>
+                    <label>Повторите пароль<Input type="password" required minLength={12} value={resetPasswordConfirm} onChange={(e) => setResetPasswordConfirm(e.target.value)} /></label>
+                    <button className="secondary-button" disabled={resetSaving}>{resetSaving ? 'Сохраняем…' : 'Обновить пароль'}</button>
+                  </form>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {userError && <div className="error-box" role="alert">{userError}</div>}
+      </section>
+
+      <div className="stats-grid">
+        <div className="stat-card"><span>Всего заявок</span><b>{tickets.length}</b></div>
+        <div className="stat-card"><span>Новые</span><b>{newCount}</b></div>
+        <div className="stat-card"><span>Открытые</span><b>{openCount}</b></div>
+        <div className="stat-card"><span>Решённые</span><b>{tickets.filter((ticket) => ['resolved', 'closed'].includes(ticket.status)).length}</b></div>
+      </div>
+
+      {error && <div className="error-box" role="alert">{error}</div>}
+      <div className="filter-row"><h2>Входящие обращения <span className="inbox-count">{visible.length}</span></h2><select value={filter} onChange={(e) => setFilter(e.target.value)}><option value="all">Все статусы</option>{STATUS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
+
+      <div className="admin-ticket-list">
+        {visible.length === 0 && <div className="empty-state">Подтверждённых заявок пока нет. Отправьте тестовое обращение и завершите диалог с ИИ на публичной странице.</div>}
+        {visible.map((ticket) => {
+          const clientName = ticket.clients?.full_name || 'Клиент';
+          const clientEmail = ticket.clients?.email || 'Email не указан';
+          const siteUrl = ticket.client_websites?.url || '';
+          const intake = Array.isArray(ticket.ticket_intakes) ? ticket.ticket_intakes[0] : ticket.ticket_intakes;
+          const conversation = intake?.ticket_intake_messages || [];
+          return (
+            <article key={ticket.id} className="admin-ticket">
+              <div className="ticket-topline"><span className="ticket-id">#{ticket.id.slice(0, 8)}</span><span className="ticket-date">{new Date(ticket.created_at).toLocaleString('ru-RU')}</span><span className={`status-pill status-${ticket.status}`}>{STATUS.find(([value]) => value === ticket.status)?.[1] || ticket.status}</span></div>
+              <div className="ticket-title-row">
+                <div><h3>{ticket.subject}</h3><p className="muted">{clientName} · {clientEmail}{siteUrl ? ` · ${siteUrl}` : ''}</p></div>
+                <div className="ai-badges"><span>{ticket.ai_category}</span><span className="priority-badge">Приоритет: {ticket.ai_priority}</span></div>
+              </div>
+              <div className="ticket-body"><small>Первоначальное обращение клиента</small><p>{ticket.message}</p></div>
+              <div className="ai-box"><div className="ai-box-title">✳ Итог после диалога · {ticket.ai_mode === 'ai' ? `ИИ (${ticket.ai_provider || 'API'})` : ticket.ai_mode === 'fallback' ? 'резервный режим' : 'деморежим'} · полнота {ticket.ai_completeness_score || 0}%</div><p><b>Сводка:</b> {ticket.ai_summary}</p>{ticket.handoff_summary && <details className="admin-handoff-details"><summary>Полная сводка для менеджера / разработчика</summary><pre>{ticket.handoff_summary}</pre></details>}{ticket.ai_suggested_reply && <p><b>Черновик первого ответа:</b> {ticket.ai_suggested_reply}</p>}</div>
+              {conversation.length > 0 && <details className="conversation-history"><summary>История диалога ИИ с клиентом · {conversation.length} сообщений</summary><div className="conversation-history-list">{conversation.map((message) => <div className={`history-message ${message.sender}`} key={message.id}><b>{message.sender === 'client' ? 'Клиент' : 'ИИ-координатор'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}</div></details>}
+              <div className="ticket-actions">
+                <label>Статус<select value={ticket.status} onChange={(e) => updateTicket(ticket.id, { status: e.target.value })}>{STATUS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+                <label className="reply-field">Ответ клиенту<textarea rows={3} maxLength={4000} value={drafts[ticket.id] ?? ''} onChange={(e) => setDrafts((old) => ({ ...old, [ticket.id]: e.target.value }))} placeholder="Проверьте черновик ИИ, отредактируйте и сохраните ответ…" /><button type="button" className="use-ai-reply" onClick={() => setDrafts((old) => ({ ...old, [ticket.id]: ticket.ai_suggested_reply || '' }))}>Подставить черновик ИИ ↗</button></label>
+                <button className="primary-button reply-button" disabled={busy || !(drafts[ticket.id] || '').trim()} onClick={() => updateTicket(ticket.id, { admin_reply: drafts[ticket.id], status: ticket.status })}>Сохранить ответ ↗</button>
+              </div>
+              {ticket.admin_reply && <div className="saved-reply"><b>Текущий ответ:</b><p>{ticket.admin_reply}</p>{ticket.replied_at && <small>Обновлён: {new Date(ticket.replied_at).toLocaleString('ru-RU')}</small>}</div>}
+            </article>
+          );
+        })}
+      </div>
+      <footer><span>Демонстрационный учебный прототип</span><a href="/">На главную ↑</a></footer>
+    </main>
+  );
+}
