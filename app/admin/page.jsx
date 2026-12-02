@@ -179,6 +179,23 @@ export default function AdminPage() {
     finally { setBusy(false); }
   }
 
+  async function sendClientMessage(id) {
+    const message = String(drafts[id] || '').trim();
+    if (!message) return;
+    setBusy(true); setError('');
+    try {
+      const response = await fetch(`/api/admin/tickets/${id}/messages`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Не удалось отправить сообщение.');
+      setDrafts((old) => ({ ...old, [id]: '' }));
+      await loadTickets(false);
+      setToast('Сообщение сохранено и доступно клиенту в просмотре заявки.');
+    } catch (sendError) { setError(sendError.message || 'Ошибка отправки сообщения.'); }
+    finally { setBusy(false); }
+  }
+
   async function saveAISettings(event) {
     event.preventDefault(); setSavingAI(true); setError('');
     try {
@@ -441,6 +458,7 @@ export default function AdminPage() {
           const siteUrl = ticket.client_websites?.url || '';
           const intake = Array.isArray(ticket.ticket_intakes) ? ticket.ticket_intakes[0] : ticket.ticket_intakes;
           const conversation = intake?.ticket_intake_messages || [];
+          const clientThread = [...(ticket.ticket_messages || [])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
           return (
             <article key={ticket.id} className="admin-ticket">
               <div className="ticket-topline"><span className="ticket-id">#{ticket.id.slice(0, 8)}</span><span className="ticket-date">{new Date(ticket.created_at).toLocaleString('ru-RU')}</span><span className={`status-pill status-${ticket.status}`}>{STATUS.find(([value]) => value === ticket.status)?.[1] || ticket.status}</span></div>
@@ -451,12 +469,13 @@ export default function AdminPage() {
               <div className="ticket-body"><small>Первоначальное обращение клиента</small><p>{ticket.message}</p></div>
               <div className="ai-box"><div className="ai-box-title">✳ Итог после диалога · {ticket.ai_mode === 'ai' ? `ИИ (${ticket.ai_provider || 'API'})` : ticket.ai_mode === 'fallback' ? 'резервный режим' : 'деморежим'} · полнота {ticket.ai_completeness_score || 0}%</div><p><b>Сводка:</b> {ticket.ai_summary}</p>{ticket.handoff_summary && <details className="admin-handoff-details"><summary>Полная сводка для менеджера / разработчика</summary><pre>{ticket.handoff_summary}</pre></details>}{ticket.ai_suggested_reply && <p><b>Черновик первого ответа:</b> {ticket.ai_suggested_reply}</p>}</div>
               {conversation.length > 0 && <details className="conversation-history"><summary>История диалога ИИ с клиентом · {conversation.length} сообщений</summary><div className="conversation-history-list">{conversation.map((message) => <div className={`history-message ${message.sender}`} key={message.id}><b>{message.sender === 'client' ? 'Клиент' : 'ИИ-координатор'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}</div></details>}
+              {clientThread.length > 0 && <div className="ticket-thread admin-thread"><b>Переписка после передачи заявки</b>{clientThread.map((message) => <div className={`ticket-thread-message ${message.sender}`} key={message.id}><b>{message.sender === 'admin' ? 'Специалист' : 'Клиент'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}</div>}
               <div className="ticket-actions">
                 <label>Статус<select value={ticket.status} onChange={(e) => updateTicket(ticket.id, { status: e.target.value })}>{STATUS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-                <label className="reply-field">Ответ клиенту<textarea rows={3} maxLength={4000} value={drafts[ticket.id] ?? ''} onChange={(e) => setDrafts((old) => ({ ...old, [ticket.id]: e.target.value }))} placeholder="Проверьте черновик ИИ, отредактируйте и сохраните ответ…" /><button type="button" className="use-ai-reply" onClick={() => setDrafts((old) => ({ ...old, [ticket.id]: ticket.ai_suggested_reply || '' }))}>Подставить черновик ИИ ↗</button></label>
-                <button className="primary-button reply-button" disabled={busy || !(drafts[ticket.id] || '').trim()} onClick={() => updateTicket(ticket.id, { admin_reply: drafts[ticket.id], status: ticket.status })}>Сохранить ответ ↗</button>
+                <label className="reply-field">Сообщение клиенту<textarea rows={3} maxLength={4000} value={drafts[ticket.id] ?? ''} onChange={(e) => setDrafts((old) => ({ ...old, [ticket.id]: e.target.value }))} placeholder="Проверьте черновик ИИ, отредактируйте и отправьте сообщение…" /><button type="button" className="use-ai-reply" onClick={() => setDrafts((old) => ({ ...old, [ticket.id]: ticket.ai_suggested_reply || '' }))}>Подставить черновик ИИ ↗</button></label>
+                <button className="primary-button reply-button" disabled={busy || !(drafts[ticket.id] || '').trim()} onClick={() => sendClientMessage(ticket.id)}>Отправить клиенту ↗</button>
               </div>
-              {ticket.admin_reply && <div className="saved-reply"><b>Текущий ответ:</b><p>{ticket.admin_reply}</p>{ticket.replied_at && <small>Обновлён: {new Date(ticket.replied_at).toLocaleString('ru-RU')}</small>}</div>}
+              <div className="saved-reply"><b>Как это увидит клиент:</b><p>Сообщение появится в блоке «Проверить ответ по заявке» на публичной странице. Email-уведомление в прототипе не отправляется.</p></div>
             </article>
           );
         })}

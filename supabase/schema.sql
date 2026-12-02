@@ -79,6 +79,14 @@ create table if not exists public.ticket_intake_messages (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.ticket_messages (
+  id uuid primary key default gen_random_uuid(),
+  ticket_id uuid not null references public.tickets(id) on delete cascade,
+  sender text not null check (sender in ('client','admin')),
+  content text not null check (char_length(content) between 1 and 4000),
+  created_at timestamptz not null default now()
+);
+
 create table if not exists public.admin_users (
   id uuid primary key default gen_random_uuid(),
   username text not null unique,
@@ -103,6 +111,7 @@ create index if not exists ticket_intakes_created_at_idx on public.ticket_intake
 create index if not exists ticket_intakes_state_idx on public.ticket_intakes (state);
 create index if not exists ticket_intake_messages_intake_idx on public.ticket_intake_messages (intake_id, created_at);
 create index if not exists ticket_intake_messages_ticket_idx on public.ticket_intake_messages (ticket_id, created_at);
+create index if not exists ticket_messages_ticket_idx on public.ticket_messages (ticket_id, created_at);
 create index if not exists admin_users_active_idx on public.admin_users (is_active, role);
 
 -- All data access is server-side through the Supabase service role. No anonymous policies.
@@ -111,6 +120,7 @@ alter table public.client_websites enable row level security;
 alter table public.tickets enable row level security;
 alter table public.ticket_intakes enable row level security;
 alter table public.ticket_intake_messages enable row level security;
+alter table public.ticket_messages enable row level security;
 alter table public.admin_users enable row level security;
 
 -- AI settings. Provider API keys are encrypted by the server before being stored here.

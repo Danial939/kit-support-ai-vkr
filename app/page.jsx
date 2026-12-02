@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   motion,
   useMotionValue,
@@ -13,6 +13,8 @@ import { ThinkingOrb } from 'thinking-orbs';
 import { Input } from '@/components/ui/input';
 
 const initial = { client_name: '', email: '', website_url: '', subject: '', message: '', company_website: '' };
+const ACTIVE_INTAKE_KEY = 'kit-support-active-intake';
+const RECENT_TICKETS_KEY = 'kit-support-recent-tickets';
 
 const processSteps = [
   {
@@ -175,6 +177,33 @@ export default function HomePage() {
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupResult, setLookupResult] = useState(null);
   const [lookupError, setLookupError] = useState('');
+  const [ticketMessage, setTicketMessage] = useState('');
+  const [ticketMessageBusy, setTicketMessageBusy] = useState(false);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem(ACTIVE_INTAKE_KEY);
+    if (!saved) return;
+    try {
+      const stored = JSON.parse(saved);
+      if (!stored?.id || !stored?.email) return;
+      fetch(`/api/intakes/${stored.id}?email=${encodeURIComponent(stored.email)}`, { cache: 'no-store' })
+        .then(async (response) => ({ response, data: await response.json() }))
+        .then(({ response, data }) => {
+          if (response.ok && !data.submitted) {
+            setIntake({ id: data.intake.id, email: data.intake.email });
+            setChatMessages(data.messages || []);
+            setIntakeState(data.intake.state || 'collecting');
+            setIntakeAnalysis(data.analysis || null);
+          } else if (data.ticket?.id) {
+            setLookup({ id: data.ticket.id, email: stored.email });
+            window.localStorage.removeItem(ACTIVE_INTAKE_KEY);
+          } else {
+            window.localStorage.removeItem(ACTIVE_INTAKE_KEY);
+          }
+        })
+        .catch(() => { /* The form still works if restoring is temporarily unavailable. */ });
+    } catch { window.localStorage.removeItem(ACTIVE_INTAKE_KEY); }
+  }, []);
 
   const change = (key) => (event) => setForm((old) => ({ ...old, [key]: event.target.value }));
 
@@ -191,7 +220,9 @@ export default function HomePage() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Не удалось начать обращение.');
-      setIntake({ id: data.intake_id, email: form.email });
+      const activeIntake = { id: data.intake_id, email: form.email };
+      setIntake(activeIntake);
+      window.localStorage.setItem(ACTIVE_INTAKE_KEY, JSON.stringify(activeIntake));
       setChatMessages(data.messages || []);
       setIntakeState(data.state || 'collecting');
       setIntakeAnalysis(data.analysis || null);
@@ -246,6 +277,9 @@ export default function HomePage() {
       if (!response.ok) throw new Error(data.error || 'Не удалось передать заявку.');
       setResult(data);
       setLookup({ id: data.id, email: intake.email });
+      window.localStorage.removeItem(ACTIVE_INTAKE_KEY);
+      const previous = JSON.parse(window.localStorage.getItem(RECENT_TICKETS_KEY) || '[]').filter((item) => item.id !== data.id);
+      window.localStorage.setItem(RECENT_TICKETS_KEY, JSON.stringify([{ id: data.id, email: intake.email, created_at: data.created_at }, ...previous].slice(0, 8)));
       setIntake(null);
       setChatMessages([]);
       setIntakeAnalysis(null);
@@ -279,7 +313,27 @@ export default function HomePage() {
     }
   }
 
+  async function sendTicketMessage(event) {
+    event.preventDefault();
+    if (!lookupResult || !ticketMessage.trim() || ticketMessageBusy) return;
+    setTicketMessageBusy(true);
+    setLookupError('');
+    try {
+      const response = await fetch(`/api/tickets/${lookupResult.id}/messages`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: lookup.email, message: ticketMessage }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Не удалось отправить сообщение.');
+      setTicketMessage('');
+      await checkReply({ preventDefault() {} });
+    } catch (messageError) {
+      setLookupError(messageError.message || 'Не удалось отправить сообщение.');
+    } finally { setTicketMessageBusy(false); }
+  }
+
   function startOver() {
+    window.localStorage.removeItem(ACTIVE_INTAKE_KEY);
     setIntake(null);
     setChatMessages([]);
     setIntakeAnalysis(null);
@@ -423,7 +477,12 @@ export default function HomePage() {
           <label>Email<Input required type="email" value={lookup.email} onChange={(event) => setLookup((old) => ({ ...old, email: event.target.value }))} placeholder="name@example.com" /></label>
           <button className="secondary-button" disabled={lookupBusy}>{lookupBusy ? 'Проверяем…' : 'Проверить статус'} <span>↗</span></button>
           {lookupError && <div className="error-box" role="alert">{lookupError}</div>}
-          {lookupResult && <div className="lookup-result"><b>Статус: {statusLabel(lookupResult.status)}</b><p>{lookupResult.admin_reply || 'Ответ специалиста ещё не добавлен. Проверьте заявку позже.'}</p></div>}
+          {lookupResult && <div className="lookup-result"><b>Статус: {statusLabel(lookupResult.status)}</b><p>{lookupResult.admin_reply || 'Специалист ещё не ответил. Когда появится ответ, он будет виден здесь.'}</p>
+            <div className="ticket-thread" aria-label="Переписка по заявке">
+              {(lookupResult.messages || []).length > 0 && (lookupResult.messages || []).map((message) => <div className={`ticket-thread-message ${message.sender}`} key={message.id}><b>{message.sender === 'admin' ? 'Специалист' : 'Вы'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}
+            </div>
+            {!['resolved', 'closed'].includes(lookupResult.status) && <form className="ticket-message-form" onSubmit={sendTicketMessage}><textarea rows={3} maxLength={4000} value={ticketMessage} onChange={(event) => setTicketMessage(event.target.value)} placeholder="Ответьте специалисту или добавьте важную деталь…" /><button className="secondary-button" disabled={ticketMessageBusy || ticketMessage.trim().length < 2}>{ticketMessageBusy ? 'Отправляем…' : 'Отправить сообщение'}</button></form>}
+          </div>}
         </form>
       </section>
 

@@ -133,7 +133,7 @@ export function MagneticCursor({
           rotate: 0,
           duration: 0.28,
           ease: 'power3.out',
-          overwrite: 'all',
+          overwrite: true,
         });
       };
 
@@ -162,7 +162,7 @@ export function MagneticCursor({
           scaleY: 1,
           duration: 0.32,
           ease: 'power3.out',
-          overwrite: 'all',
+          overwrite: true,
           onComplete: () => { state.detaching = false; },
         });
         xTo(0);
