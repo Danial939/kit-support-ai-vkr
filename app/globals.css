@@ -521,6 +521,12 @@ body {
 .ticket-message-form { display: grid; gap: 10px; margin-top: 16px; }
 .ticket-message-form textarea { min-height: 92px; width: 100%; padding: 12px; border: 1px solid #dce7dc; border-radius: 12px; font: inherit; resize: vertical; }
 .admin-thread { margin: 18px 0; }
+.recent-tickets { display: grid; gap: 7px; margin-top: 16px; color: #536259; font-size: 12px; }
+.recent-tickets button { width: fit-content; border: 0; background: none; padding: 0; color: #286f63; font: inherit; text-decoration: underline; cursor: pointer; }
+.lookup-choices { display: grid; gap: 8px; margin-top: 14px; }
+.lookup-choices > b { font-size: 12px; color: #536259; }
+.lookup-choices button { display: grid; gap: 3px; text-align: left; padding: 11px 13px; border: 1px solid #dce7dc; border-radius: 11px; background: #f8fbf8; color: #244d3b; cursor: pointer; }
+.lookup-choices small { color: #77847c; }
 
 /* Scroll-linked timeline adapted from the portfolio's sticky process section. */
 .process-section { padding: 92px 0 100px; border-top: 1px solid rgba(23,29,27,.09); }

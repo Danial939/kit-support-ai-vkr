@@ -8,16 +8,27 @@ export async function POST(request) {
     const { id, email } = await request.json();
     const ticketId = String(id || '').trim();
     const normalizedEmail = String(email || '').trim().toLowerCase();
-    if (!ticketId || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-      return NextResponse.json({ error: 'Укажите номер заявки и корректный email.' }, { status: 400 });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      return NextResponse.json({ error: 'Укажите корректный email.' }, { status: 400 });
     }
     const supabase = getSupabase();
+    if (!ticketId) {
+      const { data: tickets, error } = await supabase.from('tickets')
+        .select('id,subject,created_at,status,clients!inner(email)')
+        .eq('clients.email', normalizedEmail).order('created_at', { ascending: false }).limit(20);
+      if (error) throw new Error(error.message);
+      return NextResponse.json({ tickets: tickets || [] });
+    }
     const { data, error } = await supabase.from('tickets')
-      .select('id, created_at, status, admin_reply, replied_at, clients!inner(email), ticket_messages(id,sender,content,created_at)')
+      .select('id, created_at, status, admin_reply, replied_at, clients!inner(email)')
       .eq('id', ticketId).eq('clients.email', normalizedEmail).maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) return NextResponse.json({ error: 'Заявка с таким номером и email не найдена.' }, { status: 404 });
-    const messages = [...(data.ticket_messages || [])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+    let messages = [];
+    const { data: messageRows, error: messageError } = await supabase.from('ticket_messages')
+      .select('id,sender,content,created_at').eq('ticket_id', data.id).order('created_at', { ascending: true });
+    // A missing V6 table must not make the status page unavailable for old tickets.
+    if (!messageError) messages = messageRows || [];
     return NextResponse.json({ ticket: {
       id: data.id,
       created_at: data.created_at,

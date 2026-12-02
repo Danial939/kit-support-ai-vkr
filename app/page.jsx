@@ -176,11 +176,14 @@ export default function HomePage() {
   const [lookup, setLookup] = useState({ id: '', email: '' });
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupResult, setLookupResult] = useState(null);
+  const [lookupChoices, setLookupChoices] = useState([]);
   const [lookupError, setLookupError] = useState('');
+  const [recentTickets, setRecentTickets] = useState([]);
   const [ticketMessage, setTicketMessage] = useState('');
   const [ticketMessageBusy, setTicketMessageBusy] = useState(false);
 
   useEffect(() => {
+    try { setRecentTickets(JSON.parse(window.localStorage.getItem(RECENT_TICKETS_KEY) || '[]')); } catch { /* Ignore invalid local browser data. */ }
     const saved = window.localStorage.getItem(ACTIVE_INTAKE_KEY);
     if (!saved) return;
     try {
@@ -279,7 +282,9 @@ export default function HomePage() {
       setLookup({ id: data.id, email: intake.email });
       window.localStorage.removeItem(ACTIVE_INTAKE_KEY);
       const previous = JSON.parse(window.localStorage.getItem(RECENT_TICKETS_KEY) || '[]').filter((item) => item.id !== data.id);
-      window.localStorage.setItem(RECENT_TICKETS_KEY, JSON.stringify([{ id: data.id, email: intake.email, created_at: data.created_at }, ...previous].slice(0, 8)));
+      const savedTickets = [{ id: data.id, email: intake.email, created_at: data.created_at }, ...previous].slice(0, 8);
+      window.localStorage.setItem(RECENT_TICKETS_KEY, JSON.stringify(savedTickets));
+      setRecentTickets(savedTickets);
       setIntake(null);
       setChatMessages([]);
       setIntakeAnalysis(null);
@@ -292,25 +297,31 @@ export default function HomePage() {
     }
   }
 
-  async function checkReply(event) {
-    event.preventDefault();
+  async function lookupTicket(ticketId, email) {
     setLookupBusy(true);
     setLookupError('');
     setLookupResult(null);
+    setLookupChoices([]);
     try {
       const response = await fetch('/api/tickets/lookup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(lookup),
+        body: JSON.stringify({ id: ticketId, email }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Не удалось найти заявку.');
-      setLookupResult(data.ticket);
+      if (data.tickets) setLookupChoices(data.tickets);
+      else setLookupResult(data.ticket);
     } catch (lookupErrorValue) {
       setLookupError(lookupErrorValue.message || 'Ошибка поиска.');
     } finally {
       setLookupBusy(false);
     }
+  }
+
+  async function checkReply(event) {
+    event.preventDefault();
+    await lookupTicket(lookup.id, lookup.email);
   }
 
   async function sendTicketMessage(event) {
@@ -326,7 +337,7 @@ export default function HomePage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Не удалось отправить сообщение.');
       setTicketMessage('');
-      await checkReply({ preventDefault() {} });
+      await lookupTicket(lookupResult.id, lookup.email);
     } catch (messageError) {
       setLookupError(messageError.message || 'Не удалось отправить сообщение.');
     } finally { setTicketMessageBusy(false); }
@@ -470,13 +481,15 @@ export default function HomePage() {
         <div>
           <div className="section-kicker">ОБРАТНАЯ СВЯЗЬ</div>
           <h2>Проверить ответ по заявке</h2>
-          <p className="muted">Укажите номер заявки и email, которые вы вводили при отправке.</p>
+          <p className="muted">Введите email. Номер заявки можно указать сразу или выбрать из найденных обращений.</p>
+          {recentTickets.length > 0 && <div className="recent-tickets"><b>Ваши заявки на этом устройстве</b>{recentTickets.map((ticket) => <button type="button" key={ticket.id} onClick={() => { setLookup({ id: ticket.id, email: ticket.email }); setLookupResult(null); setLookupError(''); }}>№ {ticket.id.slice(0, 8)} · {ticket.email}</button>)}</div>}
         </div>
         <form className="lookup-form" onSubmit={checkReply}>
-          <label>Номер заявки<Input required value={lookup.id} onChange={(event) => setLookup((old) => ({ ...old, id: event.target.value }))} placeholder="UUID заявки" /></label>
+          <label>Номер заявки <span className="optional-label">необязательно</span><Input value={lookup.id} onChange={(event) => setLookup((old) => ({ ...old, id: event.target.value }))} placeholder="Можно оставить пустым" /></label>
           <label>Email<Input required type="email" value={lookup.email} onChange={(event) => setLookup((old) => ({ ...old, email: event.target.value }))} placeholder="name@example.com" /></label>
           <button className="secondary-button" disabled={lookupBusy}>{lookupBusy ? 'Проверяем…' : 'Проверить статус'} <span>↗</span></button>
           {lookupError && <div className="error-box" role="alert">{lookupError}</div>}
+          {lookupChoices.length > 0 && <div className="lookup-choices"><b>Найдены ваши заявки</b>{lookupChoices.map((ticket) => <button type="button" key={ticket.id} onClick={() => { setLookup((old) => ({ ...old, id: ticket.id })); lookupTicket(ticket.id, lookup.email); }}><span>{ticket.subject}</span><small>{statusLabel(ticket.status)} · {new Date(ticket.created_at).toLocaleDateString('ru-RU')}</small></button>)}</div>}
           {lookupResult && <div className="lookup-result"><b>Статус: {statusLabel(lookupResult.status)}</b><p>{lookupResult.admin_reply || 'Специалист ещё не ответил. Когда появится ответ, он будет виден здесь.'}</p>
             <div className="ticket-thread" aria-label="Переписка по заявке">
               {(lookupResult.messages || []).length > 0 && (lookupResult.messages || []).map((message) => <div className={`ticket-thread-message ${message.sender}`} key={message.id}><b>{message.sender === 'admin' ? 'Специалист' : 'Вы'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}
