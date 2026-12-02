@@ -356,7 +356,11 @@ export default function HomePage() {
               <div className="intake-chat-messages" aria-live="polite">
                 {chatMessages.map((message) => (
                   <div className={`chat-message ${message.sender === 'client' ? 'from-client' : 'from-agent'}`} key={message.id}>
-                    {message.sender !== 'client' && <span className="chat-avatar"><ThinkingOrb state="composing" size={17} theme="light" /></span>}
+                   {message.sender !== 'client' && (
+  <span className="chat-avatar">
+    <span className="chat-avatar-dot">✳</span>
+  </span>
+)}
                     <div className="chat-bubble"><p>{message.content}</p><small>{message.sender === 'client' ? 'Вы' : 'ИИ-координатор'}</small></div>
                   </div>
                 ))}

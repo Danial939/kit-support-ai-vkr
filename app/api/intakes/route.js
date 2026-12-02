@@ -33,7 +33,8 @@ export async function POST(request) {
       client_website_id: clientWebsiteId,
       subject: contact.subject,
       initial_message: contact.message,
-      state: 'collecting',
+state: 'collecting',
+expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     }).select('id, subject, client_website_id, client_id, created_at').single();
     if (intakeError) throw new Error(intakeError.message);
 

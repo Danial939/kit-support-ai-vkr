@@ -793,3 +793,27 @@ body {
 .ai-mode-ai { color: #267653; }
 .ai-mode-fallback { color: #9a6a22; }
 .ai-mode-demo { color: #8d6b3f; }
+
+.chat-avatar-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e8efff;
+  color: #4268d5;
+  font-size: 15px;
+  animation: chat-orb-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes chat-orb-pulse {
+  0%, 100% {
+    transform: scale(0.9);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+}
