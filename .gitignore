@@ -1,0 +1,39 @@
+node_modules/
+.next/
+out/
+.vercel/
+.env*
+!.env.example
+.DS_Store
+*.log
+npm-debug.log*
+.env
+.env.*
+!.env.example
+
+
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+build/
+
+# Environment variables — NEVER PUSH
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# Deployment
+.vercel/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+
