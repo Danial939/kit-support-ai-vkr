@@ -1,26 +1,10 @@
 node_modules/
 .next/
 out/
-.vercel/
-.env*
-!.env.example
-.DS_Store
-*.log
-npm-debug.log*
-.env
-.env.*
-!.env.example
-
-
-# Dependencies
-node_modules/
-
-# Next.js
-.next/
-out/
 build/
+.vercel/
 
-# Environment variables — NEVER PUSH
+# Environment variables — keep real secrets out of Git.
 .env
 .env.*
 !.env.example
@@ -29,11 +13,7 @@ build/
 *.log
 npm-debug.log*
 
-# Deployment
-.vercel/
-
 # OS / IDE
 .DS_Store
 Thumbs.db
 .vscode/
-

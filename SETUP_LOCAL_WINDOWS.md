@@ -41,7 +41,7 @@
 ```env
 AI_PROVIDER=deepseek
 AI_BASE_URL=https://api.deepseek.com
-AI_MODEL=deepseek-flash
+AI_MODEL=deepseek-v4-flash
 # AI_API_KEY можно оставить пустым и добавить из раздела «Настройки ИИ» в админке
 ```
 

@@ -3,6 +3,7 @@ import { getAdminSession } from '../../../../lib/session';
 import { getAIConfig } from '../../../../lib/ai';
 import { getSupabase } from '../../../../lib/db';
 import { encryptAIKey } from '../../../../lib/ai-secrets';
+import { PROVIDERS } from '../../../../lib/ai-provider';
 
 export const runtime = 'nodejs';
 
@@ -34,17 +35,30 @@ export async function PATCH(request) {
   try {
     const body = await request.json();
     const provider = String(body.provider || '').trim().slice(0, 80);
+    if (!PROVIDERS[provider]) return NextResponse.json({ error: 'Выберите провайдера из списка.' }, { status: 400 });
     const base_url = String(body.base_url || '').trim().replace(/\/+$/, '');
     const model = String(body.model || '').trim().slice(0, 120);
     const instructions = String(body.instructions || '').trim().slice(0, 4000);
-    if (!provider || !model || !/^https:\/\//i.test(base_url)) {
-      return NextResponse.json({ error: 'Укажите провайдера, модель и корректный HTTPS Base URL.' }, { status: 400 });
+    let parsedBaseUrl;
+    try { parsedBaseUrl = new URL(base_url); } catch { parsedBaseUrl = null; }
+    const secureBaseUrl = parsedBaseUrl?.protocol === 'https:';
+    const localDevelopmentUrl = parsedBaseUrl?.protocol === 'http:'
+      && ['localhost', '127.0.0.1'].includes(parsedBaseUrl.hostname);
+    if (!provider || !model || (!secureBaseUrl && !(process.env.NODE_ENV !== 'production' && localDevelopmentUrl))) {
+      return NextResponse.json({ error: 'Укажите провайдера, модель и HTTPS Base URL. HTTP разрешён только для localhost в режиме разработки.' }, { status: 400 });
     }
     if (typeof body.enabled !== 'boolean') return NextResponse.json({ error: 'Параметр включения ИИ задан некорректно.' }, { status: 400 });
     const supabase = getSupabase();
     const update = { id: 1, enabled: body.enabled, provider, base_url, model, instructions, updated_at: new Date().toISOString() };
-    const submittedKey = String(body.api_key || '').trim();
-    if (submittedKey) Object.assign(update, encryptAIKey(submittedKey));
+    // Ключ вставляют из буфера: убираем пробелы, переводы строк и префикс «Bearer ».
+    const submittedKey = String(body.api_key || '').trim().replace(/^Bearer\s+/i, '').replace(/\s+/g, '');
+    if (submittedKey) {
+      try {
+        Object.assign(update, encryptAIKey(submittedKey));
+      } catch (encryptError) {
+        return NextResponse.json({ error: encryptError.message }, { status: 500 });
+      }
+    }
     if (body.clear_api_key === true && !submittedKey) {
       update.api_key_encrypted = null;
       update.api_key_iv = null;

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSupabase } from '../../../../lib/db';
+import { enforceRateLimit } from '../../../../lib/security';
 import { getIntakeForClient } from '../../../../lib/intake-workflow';
 
 export const runtime = 'nodejs';
@@ -9,6 +10,9 @@ export async function GET(request, { params }) {
     const { id } = await params;
     const email = new URL(request.url).searchParams.get('email') || '';
     const supabase = getSupabase();
+    if (!(await enforceRateLimit(supabase, request, 60, 600, 'intake-read'))) {
+      return NextResponse.json({ error: 'Слишком много попыток восстановления. Попробуйте позже.' }, { status: 429 });
+    }
     const intake = await getIntakeForClient(supabase, id, email);
     if (!intake) return NextResponse.json({ error: 'Черновик обращения не найден.' }, { status: 404 });
     if (intake.state === 'submitted') {

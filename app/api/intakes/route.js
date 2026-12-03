@@ -11,7 +11,7 @@ export async function POST(request) {
     if (body.company_website) return NextResponse.json({ error: 'Не удалось начать обращение.' }, { status: 400 });
     const contact = validateContactAndRequest(body);
     const supabase = getSupabase();
-    const allowed = await enforceRateLimit(supabase, request, 8, 600);
+    const allowed = await enforceRateLimit(supabase, request, 10, 600, 'intake-create');
     if (!allowed) return NextResponse.json({ error: 'Слишком много новых обращений с этого подключения. Попробуйте позже.' }, { status: 429 });
 
     const { data: client, error: clientError } = await supabase.from('clients')

@@ -129,7 +129,7 @@ create table if not exists public.ai_agent_settings (
   enabled boolean not null default true,
   provider text not null default 'deepseek',
   base_url text not null default 'https://api.deepseek.com',
-  model text not null default 'deepseek-flash',
+  model text not null default 'deepseek-v4-flash',
   instructions text not null default '',
   api_key_encrypted text,
   api_key_iv text,
@@ -138,7 +138,7 @@ create table if not exists public.ai_agent_settings (
 );
 alter table public.ai_agent_settings enable row level security;
 insert into public.ai_agent_settings (id, enabled, provider, base_url, model, instructions)
-values (1, true, 'deepseek', 'https://api.deepseek.com', 'deepseek-flash', '')
+values (1, true, 'deepseek', 'https://api.deepseek.com', 'deepseek-v4-flash', '')
 on conflict (id) do nothing;
 
 -- Atomic per-IP request throttling, shared by public requests and login attempts.

@@ -15,7 +15,7 @@ export async function POST(request, { params }) {
     if (message.length < 2 || message.length > 2500) return NextResponse.json({ error: 'Сообщение должно содержать от 2 до 2500 символов.' }, { status: 400 });
 
     const supabase = getSupabase();
-    const allowed = await enforceRateLimit(supabase, request, 60, 600);
+    const allowed = await enforceRateLimit(supabase, request, 80, 600, 'intake-messages');
     if (!allowed) return NextResponse.json({ error: 'Слишком много сообщений. Попробуйте немного позже.' }, { status: 429 });
     const intake = await getIntakeForClient(supabase, id, email);
     if (!intake || intake.state === 'submitted' || intake.state === 'expired') {

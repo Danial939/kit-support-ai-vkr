@@ -18,7 +18,7 @@ const RECENT_TICKETS_KEY = 'kit-support-recent-tickets';
 
 const processSteps = [
   {
-<<<<<<< HEAD
+
     time: '01', tag: 'Клиент', title: 'Создание черновика',
     desc: 'Клиент оставляет контактные данные и описывает задачу. Система сохраняет черновик обращения.',
   },
@@ -33,22 +33,6 @@ const processSteps = [
   {
     time: '04', tag: 'Специалист', title: 'Обработка и обратная связь',
     desc: 'Сотрудник рассматривает заявку, меняет её статус и отвечает клиенту. Переписка доступна в блоке проверки заявки.',
-=======
-    time: '01', tag: 'Автоматически', title: 'Регистрация обращения',
-    desc: 'Система создаёт карточку, присваивает номер и связывает обращение с данными клиента и его сайта.',
-  },
-  {
-    time: '02', tag: 'Искусственный интеллект', title: 'Первичный анализ ИИ',
-    desc: 'Модель выделяет суть проблемы, предлагает категорию и приоритет, а также подготавливает черновик ответа.',
-  },
-  {
-    time: '03', tag: 'Контроль специалиста', title: 'Проверка и обработка',
-    desc: 'Сотрудник проверяет предложение ИИ, уточняет детали, назначает дальнейшие действия и меняет статус заявки.',
-  },
-  {
-    time: '04', tag: 'Обратная связь', title: 'Ответ клиенту',
-    desc: 'После проверки специалист сохраняет ответ. Клиент может вернуться на сайт и проверить статус обращения.',
->>>>>>> ebb8066b5b6ee0071d268a8aacaa7a2d7dd35c54
   },
 ];
 
@@ -198,10 +182,8 @@ export default function HomePage() {
   const [recentTickets, setRecentTickets] = useState([]);
   const [ticketMessage, setTicketMessage] = useState('');
   const [ticketMessageBusy, setTicketMessageBusy] = useState(false);
-<<<<<<< HEAD
+
   const chatMessagesRef = useRef(null);
-=======
->>>>>>> ebb8066b5b6ee0071d268a8aacaa7a2d7dd35c54
 
   useEffect(() => {
     try { setRecentTickets(JSON.parse(window.localStorage.getItem(RECENT_TICKETS_KEY) || '[]')); } catch { /* Ignore invalid local browser data. */ }
@@ -229,15 +211,13 @@ export default function HomePage() {
     } catch { window.localStorage.removeItem(ACTIVE_INTAKE_KEY); }
   }, []);
 
-<<<<<<< HEAD
+
   useEffect(() => {
     const container = chatMessagesRef.current;
     if (!container) return;
     container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
   }, [chatMessages, chatBusy]);
 
-=======
->>>>>>> ebb8066b5b6ee0071d268a8aacaa7a2d7dd35c54
   const change = (key) => (event) => setForm((old) => ({ ...old, [key]: event.target.value }));
 
   async function submit(event) {
@@ -340,8 +320,10 @@ export default function HomePage() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Не удалось найти заявку.');
-      if (data.tickets) setLookupChoices(data.tickets);
-      else setLookupResult(data.ticket);
+      if (data.tickets) {
+        setLookupChoices(data.tickets);
+        if (!data.tickets.length) setLookupError('По этому email заявок не найдено.');
+      } else setLookupResult(data.ticket);
     } catch (lookupErrorValue) {
       setLookupError(lookupErrorValue.message || 'Ошибка поиска.');
     } finally {
@@ -415,15 +397,14 @@ export default function HomePage() {
         <div className="section-heading">
           <div className="section-kicker">НОВОЕ ОБРАЩЕНИЕ</div>
           <h2>{intake ? 'Уточним детали вместе' : 'Расскажите, что произошло'}</h2>
-<<<<<<< HEAD
-          <p className="muted">{intake ? 'ИИ задаёт только важные вопросы. Уточнение занимает не более трёх ответов клиента; оставшиеся детали можно согласовать со специалистом.' : 'Оставьте контактные данные и коротко опишите проблему или нужную доработку. Дальше ИИ поможет собрать описание — не более трёх уточняющих ответов.'}</p>
-=======
-          <p className="muted">{intake ? 'ИИ задаёт уточняющие вопросы, чтобы передать специалисту задачу без повторного сбора базовой информации.' : 'Оставьте контактные данные и коротко опишите проблему или нужную доработку. Дальше ИИ поможет собрать полное описание.'}</p>
->>>>>>> ebb8066b5b6ee0071d268a8aacaa7a2d7dd35c54
+
+          <p className="muted">{intake ? 'ИИ задаёт по одному вопросу за раз. Заявка передаётся специалисту только тогда, когда описание полное и понятное.' : 'Оставьте контактные данные и коротко опишите проблему или нужную доработку. Дальше ИИ задаст уточняющие вопросы по одному.'}</p>
         </div>
 
         <div className="form-panel">
           {!intake && !result && (
+            <>
+            <div className="step-label"><span>01</span>Описание обращения</div>
             <form onSubmit={submit} className="ticket-form">
               <div className="field-row">
                 <label>Ваше имя <em>*</em><Input required maxLength={100} value={form.client_name} onChange={change('client_name')} placeholder="Как к вам обращаться?" autoComplete="name" /></label>
@@ -443,23 +424,19 @@ export default function HomePage() {
                 <p className="form-footnote">Заявка пока не отправляется специалисту. Сначала ИИ поможет собрать необходимые детали.</p>
               </div>
             </form>
+            </>
           )}
 
           {intake && (
             <div className="intake-chat">
+              <div className="step-label is-chat"><span>02</span>Уточнение с ИИ-координатором</div>
               <div className="intake-chat-head">
                 <div className="intake-agent-mark"><ThinkingOrb state={chatBusy ? 'working' : 'breathing'} size={20} theme="light" /></div>
-<<<<<<< HEAD
-                <div><b>ИИ-координатор</b><span>{intakeState === 'ready' ? 'Детали собраны · ожидает вашего подтверждения' : 'Не более трёх уточнений · затем можно передать специалисту'}</span>{intakeAnalysis?.mode && <small className={`ai-mode-note ai-mode-${intakeAnalysis.mode}`}>{intakeAnalysis.mode === 'ai' ? 'Подключена языковая модель' : intakeAnalysis.mode === 'fallback' ? 'Временный резервный режим' : 'Демонстрационный режим · настройте API в админке'}</small>}</div>
+
+                <div><b>ИИ-координатор</b><span>{intakeState === 'ready' ? 'Детали собраны · ожидает вашего подтверждения' : 'Отвечайте по одному вопросу: заявка передаётся, когда описание полное'}</span>{intakeAnalysis?.mode && <small className={`ai-mode-note ai-mode-${intakeAnalysis.mode}`}>{intakeAnalysis.mode === 'ai' ? `Подключена языковая модель${intakeAnalysis.provider ? ` · ${intakeAnalysis.provider}` : ''}` : intakeAnalysis.mode === 'error' ? 'ИИ сейчас недоступен · заявка не передана' : 'Демонстрационный режим · API-ключ не настроен'}</small>}</div>
                 <span className={`intake-state-pill ${intakeState === 'ready' ? 'is-ready' : ''}`}>{intakeState === 'ready' ? 'Готово' : 'Диалог'}</span>
               </div>
               <div className="intake-chat-messages" ref={chatMessagesRef} aria-live="polite">
-=======
-                <div><b>ИИ-координатор</b><span>{intakeState === 'ready' ? 'Детали собраны · ожидает вашего подтверждения' : 'Уточняет задачу перед передачей специалисту'}</span>{intakeAnalysis?.mode && <small className={`ai-mode-note ai-mode-${intakeAnalysis.mode}`}>{intakeAnalysis.mode === 'ai' ? 'Подключена языковая модель' : intakeAnalysis.mode === 'fallback' ? 'Временный резервный режим' : 'Демонстрационный режим · настройте API в админке'}</small>}</div>
-                <span className={`intake-state-pill ${intakeState === 'ready' ? 'is-ready' : ''}`}>{intakeState === 'ready' ? 'Готово' : 'Диалог'}</span>
-              </div>
-              <div className="intake-chat-messages" aria-live="polite">
->>>>>>> ebb8066b5b6ee0071d268a8aacaa7a2d7dd35c54
                 {chatMessages.map((message) => (
                   <div className={`chat-message ${message.sender === 'client' ? 'from-client' : 'from-agent'}`} key={message.id}>
                    {message.sender !== 'client' && (
@@ -474,6 +451,8 @@ export default function HomePage() {
               </div>
 
               {intakeState === 'ready' && intakeAnalysis && (
+                <>
+                <div className="step-label is-summary"><span>03</span>Проверка и подтверждение</div>
                 <div className="handoff-preview">
                   <div className="handoff-preview-top"><div><span className="section-kicker">СВОДКА ДЛЯ СПЕЦИАЛИСТА</span><h3>Проверьте итоговое описание</h3></div><b>{intakeAnalysis.completeness_score}%</b></div>
                   <p className="handoff-summary-text">{intakeAnalysis.summary}</p>
@@ -485,6 +464,7 @@ export default function HomePage() {
                   </details>
                   <div className="handoff-actions"><button className="primary-button" onClick={confirmHandoff} disabled={busy}>{busy ? 'Передаём…' : 'Подтвердить и передать специалисту ↗'}</button><span>После подтверждения заявка появится в рабочей панели.</span></div>
                 </div>
+                </>
               )}
 
               {intakeState !== 'ready' && (
@@ -522,30 +502,23 @@ export default function HomePage() {
         <div>
           <div className="section-kicker">ОБРАТНАЯ СВЯЗЬ</div>
           <h2>Проверить ответ по заявке</h2>
-<<<<<<< HEAD
-          <p className="muted">Введите номер заявки и email, указанный при её создании. Оба поля обязательны.</p>
-          {recentTickets.length > 0 && <div className="recent-tickets"><b>Ваши заявки на этом устройстве</b>{recentTickets.map((ticket) => <button type="button" key={ticket.id} onClick={() => { setLookup({ id: ticket.id, email: ticket.email }); setLookupResult(null); setLookupError(''); }}>№ {ticket.id.slice(0, 8)} · {ticket.email}</button>)}</div>}
-        </div>
-        <form className="lookup-form" onSubmit={checkReply}>
-          <label>Номер заявки <em>*</em><Input required value={lookup.id} onChange={(event) => setLookup((old) => ({ ...old, id: event.target.value }))} placeholder="Введите номер заявки" /></label>
-=======
-          <p className="muted">Введите email. Номер заявки можно указать сразу или выбрать из найденных обращений.</p>
+
+          <p className="muted">Введите email. Номер заявки можно указать сразу или оставить пустым, чтобы найти последние обращения.</p>
           {recentTickets.length > 0 && <div className="recent-tickets"><b>Ваши заявки на этом устройстве</b>{recentTickets.map((ticket) => <button type="button" key={ticket.id} onClick={() => { setLookup({ id: ticket.id, email: ticket.email }); setLookupResult(null); setLookupError(''); }}>№ {ticket.id.slice(0, 8)} · {ticket.email}</button>)}</div>}
         </div>
         <form className="lookup-form" onSubmit={checkReply}>
           <label>Номер заявки <span className="optional-label">необязательно</span><Input value={lookup.id} onChange={(event) => setLookup((old) => ({ ...old, id: event.target.value }))} placeholder="Можно оставить пустым" /></label>
->>>>>>> ebb8066b5b6ee0071d268a8aacaa7a2d7dd35c54
           <label>Email<Input required type="email" value={lookup.email} onChange={(event) => setLookup((old) => ({ ...old, email: event.target.value }))} placeholder="name@example.com" /></label>
           <button className="secondary-button" disabled={lookupBusy}>{lookupBusy ? 'Проверяем…' : 'Проверить статус'} <span>↗</span></button>
           {lookupError && <div className="error-box" role="alert">{lookupError}</div>}
-          {lookupChoices.length > 0 && <div className="lookup-choices"><b>Найдены ваши заявки</b>{lookupChoices.map((ticket) => <button type="button" key={ticket.id} onClick={() => { setLookup((old) => ({ ...old, id: ticket.id })); lookupTicket(ticket.id, lookup.email); }}><span>{ticket.subject}</span><small>{statusLabel(ticket.status)} · {new Date(ticket.created_at).toLocaleDateString('ru-RU')}</small></button>)}</div>}
-          {lookupResult && <div className="lookup-result"><b>Статус: {statusLabel(lookupResult.status)}</b><p>{lookupResult.admin_reply || 'Специалист ещё не ответил. Когда появится ответ, он будет виден здесь.'}</p>
-            <div className="ticket-thread" aria-label="Переписка по заявке">
-              {(lookupResult.messages || []).length > 0 && (lookupResult.messages || []).map((message) => <div className={`ticket-thread-message ${message.sender}`} key={message.id}><b>{message.sender === 'admin' ? 'Специалист' : 'Вы'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}
-            </div>
-            {!['resolved', 'closed'].includes(lookupResult.status) && <form className="ticket-message-form" onSubmit={sendTicketMessage}><textarea rows={3} maxLength={4000} value={ticketMessage} onChange={(event) => setTicketMessage(event.target.value)} placeholder="Ответьте специалисту или добавьте важную деталь…" /><button className="secondary-button" disabled={ticketMessageBusy || ticketMessage.trim().length < 2}>{ticketMessageBusy ? 'Отправляем…' : 'Отправить сообщение'}</button></form>}
-          </div>}
         </form>
+        {lookupChoices.length > 0 && <div className="lookup-choices"><b>Найдены ваши заявки</b>{lookupChoices.map((ticket) => <button type="button" key={ticket.id} onClick={() => { setLookup((old) => ({ ...old, id: ticket.id })); lookupTicket(ticket.id, lookup.email); }}><span>{ticket.subject}</span><small>{statusLabel(ticket.status)} · {new Date(ticket.created_at).toLocaleDateString('ru-RU')}</small></button>)}</div>}
+        {lookupResult && <div className="lookup-result"><b>Статус: {statusLabel(lookupResult.status)}</b><p>{lookupResult.admin_reply || 'Специалист ещё не ответил. Когда появится ответ, он будет виден здесь.'}</p>
+          <div className="ticket-thread" aria-label="Переписка по заявке">
+            {(lookupResult.messages || []).length > 0 && (lookupResult.messages || []).map((message) => <div className={`ticket-thread-message ${message.sender}`} key={message.id}><b>{message.sender === 'admin' ? 'Специалист' : 'Вы'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}
+          </div>
+          {!['resolved', 'closed'].includes(lookupResult.status) && <form className="ticket-message-form" onSubmit={sendTicketMessage}><textarea rows={3} maxLength={4000} value={ticketMessage} onChange={(event) => setTicketMessage(event.target.value)} placeholder="Ответьте специалисту или добавьте важную деталь…" /><button className="secondary-button" disabled={ticketMessageBusy || ticketMessage.trim().length < 2}>{ticketMessageBusy ? 'Отправляем…' : 'Отправить сообщение'}</button></form>}
+        </div>}
       </section>
 
       <footer><span>КИТ Support AI · Демонстрационный прототип ВКР</span><div><a href="/admin">Вход для сотрудника ↗</a><a href="#request">Наверх ↑</a></div></footer>

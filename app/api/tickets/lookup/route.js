@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSupabase } from '../../../../lib/db';
+import { enforceRateLimit } from '../../../../lib/security';
 
 export const runtime = 'nodejs';
 
@@ -11,13 +12,11 @@ export async function POST(request) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       return NextResponse.json({ error: 'Укажите корректный email.' }, { status: 400 });
     }
-<<<<<<< HEAD
-    if (!ticketId) {
-      return NextResponse.json({ error: 'Укажите номер заявки.' }, { status: 400 });
+
+    const supabase = getSupabase();
+    if (!(await enforceRateLimit(supabase, request, 10, 600, 'ticket-lookup'))) {
+      return NextResponse.json({ error: 'Слишком много попыток поиска. Попробуйте через 10 минут.' }, { status: 429 });
     }
-    const supabase = getSupabase();
-=======
-    const supabase = getSupabase();
     if (!ticketId) {
       const { data: tickets, error } = await supabase.from('tickets')
         .select('id,subject,created_at,status,clients!inner(email)')
@@ -25,7 +24,6 @@ export async function POST(request) {
       if (error) throw new Error(error.message);
       return NextResponse.json({ tickets: tickets || [] });
     }
->>>>>>> ebb8066b5b6ee0071d268a8aacaa7a2d7dd35c54
     const { data, error } = await supabase.from('tickets')
       .select('id, created_at, status, admin_reply, replied_at, clients!inner(email)')
       .eq('id', ticketId).eq('clients.email', normalizedEmail).maybeSingle();

@@ -20,7 +20,7 @@ export async function POST(request, { params }) {
       return NextResponse.json({ error: 'Укажите корректный email и сообщение от 2 до 4000 символов.' }, { status: 400 });
     }
     const supabase = getSupabase();
-    if (!(await enforceRateLimit(supabase, request, 30, 600))) return NextResponse.json({ error: 'Слишком много сообщений. Попробуйте позже.' }, { status: 429 });
+    if (!(await enforceRateLimit(supabase, request, 30, 600, 'ticket-messages'))) return NextResponse.json({ error: 'Слишком много сообщений. Попробуйте позже.' }, { status: 429 });
     const { data: ticket, error: ticketError } = await getTicketForClient(supabase, id, email);
     if (ticketError) throw ticketError;
     if (!ticket) return NextResponse.json({ error: 'Заявка не найдена.' }, { status: 404 });

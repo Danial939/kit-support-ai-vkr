@@ -13,7 +13,7 @@ export async function POST(request) {
     const password = String(body.password || '');
     if (!username || !password) return NextResponse.json({ error: 'Введите логин и пароль.' }, { status: 400 });
     const supabase = getSupabase();
-    if (!(await enforceRateLimit(supabase, request, 12, 600))) {
+    if (!(await enforceRateLimit(supabase, request, 12, 600, 'admin-login'))) {
       return NextResponse.json({ error: 'Слишком много попыток входа. Попробуйте через 10 минут.' }, { status: 429 });
     }
     const { data: user, error } = await supabase.from('admin_users')

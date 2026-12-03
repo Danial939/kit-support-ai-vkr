@@ -831,7 +831,7 @@ body {
     opacity: 1;
   }
 }
-<<<<<<< HEAD
+
 
 
 /* Hero status indicator: soft, continuous pulse. */
@@ -854,5 +854,68 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .pulse { animation: none; }
 }
-=======
->>>>>>> ebb8066b5b6ee0071d268a8aacaa7a2d7dd35c54
+
+/* ===== Слой оформления v7: структура разделов и типографика. Цвета взяты из исходной палитры сайта. ===== */
+
+/* Единый основной шрифт и согласованная шкала размеров; цвета не меняются. */
+body, button, input, textarea, select {
+  font-family: var(--font-sans) !important;
+  line-height: 1.6;
+}
+h1, h2, h3, .hero h1, .admin-header h1, .login-card h1, .side-panel h3,
+.process-step h3, .agent-settings-heading h2, .form-panel h2, .lookup-section h2, .filter-row h2 {
+  font-family: var(--font-sans) !important;
+  letter-spacing: -.02em;
+}
+
+/* Разделы разделяются линиями исходной палитры (--line) и нумерованными шагами. */
+.form-section .form-panel { border-top: 1px solid var(--line); padding-top: 28px; }
+.lookup-section { border-top: 1px solid var(--line); }
+
+.step-label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  color: var(--teal);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.step-label span {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--teal);
+  color: #fff;
+  font-size: 11px;
+  letter-spacing: 0;
+}
+.step-label::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.step-label.is-chat, .step-label.is-summary { margin-top: 26px; }
+
+/* Адаптивность для телефонов и планшетов. */
+@media (max-width: 900px) {
+  .hero, .content-grid, .lookup-section { grid-template-columns: 1fr; gap: 28px; }
+  .hero { padding: 40px 0 32px; }
+  .page-shell { padding: 0 20px; }
+  .topbar { height: auto; padding: 16px 0; flex-wrap: wrap; gap: 12px; }
+  .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ticket-actions { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .field-row { grid-template-columns: 1fr; }
+  .submit-row, .intake-chat-compose { flex-direction: column; align-items: stretch; }
+  footer { flex-direction: column; gap: 10px; padding: 18px 20px; min-height: auto; text-align: center; }
+  footer > div { display: flex; gap: 18px; }
+  .admin-header { flex-direction: column; align-items: flex-start; }
+  .stats-grid { grid-template-columns: 1fr; }
+}

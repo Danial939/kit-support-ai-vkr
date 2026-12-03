@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSupabase } from '../../../../../lib/db';
+import { enforceRateLimit } from '../../../../../lib/security';
 import { getIntakeForClient, createHandoffSummary } from '../../../../../lib/intake-workflow';
 
 export const runtime = 'nodejs';
@@ -12,11 +13,19 @@ export async function POST(request, { params }) {
     if (body.confirmed !== true) return NextResponse.json({ error: 'Подтвердите, что итоговая сводка верна.' }, { status: 400 });
 
     const supabase = getSupabase();
+    if (!(await enforceRateLimit(supabase, request, 20, 600, 'intake-submit'))) {
+      return NextResponse.json({ error: 'Слишком много попыток передачи заявки. Попробуйте позже.' }, { status: 429 });
+    }
     const intake = await getIntakeForClient(supabase, id, email);
     if (!intake) return NextResponse.json({ error: 'Обращение не найдено.' }, { status: 404 });
 
     const { data: existing } = await supabase.from('tickets').select('id, created_at').eq('intake_id', id).maybeSingle();
     if (existing) return NextResponse.json({ id: existing.id, created_at: existing.created_at, already_submitted: true });
+
+    if (intake.state === 'expired' || new Date(intake.expires_at).getTime() < Date.now()) {
+      await supabase.from('ticket_intakes').update({ state: 'expired', updated_at: new Date().toISOString() }).eq('id', id);
+      return NextResponse.json({ error: 'Срок черновика истёк. Начните новое обращение.', expired: true }, { status: 410 });
+    }
     if (intake.state !== 'ready' || Number(intake.ai_completeness_score) < 80 || (intake.ai_missing_questions || []).length > 0) {
       return NextResponse.json({ error: 'ИИ ещё не подтвердил полноту заявки. Продолжите диалог и ответьте на уточняющие вопросы.' }, { status: 409 });
     }

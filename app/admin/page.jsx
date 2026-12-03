@@ -10,6 +10,13 @@ const STATUS = [
 ];
 const ROLE_LABELS = { owner: 'Владелец', admin: 'Администратор', agent: 'Специалист' };
 
+const AI_PROVIDER_PRESETS = {
+  deepseek: { base_url: 'https://api.deepseek.com', model: 'deepseek-v4-flash' },
+  openrouter: { base_url: 'https://openrouter.ai/api/v1', model: '~recursive/flint-latest:free' },
+  'free-deepseek-api': { base_url: 'https://ВАШ-ДОМЕН/v1', model: 'deepseek-chat' },
+  'openai-compatible': { base_url: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+};
+
 export default function AdminPage() {
   const [authMode, setAuthMode] = useState('checking');
   const [username, setUsername] = useState('');
@@ -26,7 +33,7 @@ export default function AdminPage() {
   const [drafts, setDrafts] = useState({});
   const [filter, setFilter] = useState('all');
   const [aiStatus, setAiStatus] = useState(null);
-  const [aiSettings, setAiSettings] = useState({ enabled: true, provider: 'deepseek', base_url: 'https://api.deepseek.com', model: 'deepseek-flash', instructions: '', api_key: '', clear_api_key: false });
+  const [aiSettings, setAiSettings] = useState({ enabled: true, provider: 'deepseek', base_url: 'https://api.deepseek.com', model: 'deepseek-v4-flash', instructions: '', api_key: '', clear_api_key: false });
   const [savingAI, setSavingAI] = useState(false);
   const [testingAI, setTestingAI] = useState(false);
   const [toast, setToast] = useState('');
@@ -374,19 +381,19 @@ export default function AdminPage() {
       </section>
 
       <section className="agent-settings-card">
-        <div className="agent-settings-heading"><div><div className="section-kicker">КОНФИГУРАЦИЯ АГЕНТА</div><h2>Настройки ИИ</h2><p className="muted">Настройте провайдера, модель, API-ключ и правила диалога прямо здесь. Ключ шифруется на сервере перед сохранением в базе.</p></div><span className="settings-lock">Ключ API не отображается</span></div>
+        <div className="agent-settings-heading"><div><div className="section-kicker">КОНФИГУРАЦИЯ АГЕНТА</div><h2>Настройки ИИ</h2><p className="muted">Настройте провайдера, модель, API-ключ и правила диалога прямо здесь. Для FreeDeepseekAPI укажите адрес отдельно размещённого прокси. Ключ шифруется на сервере перед сохранением в базе.</p></div><span className="settings-lock">Ключ API не отображается</span></div>
         <form className="agent-settings-form" onSubmit={saveAISettings}>
           <div className="field-row">
-            <label>Провайдер<select disabled={currentUser?.role === 'agent'} value={aiSettings.provider} onChange={(e) => setAiSettings((old) => ({ ...old, provider: e.target.value }))}><option value="deepseek">DeepSeek</option><option value="openai-compatible">OpenAI-совместимый API</option></select></label>
-            <label>Модель<Input readOnly={currentUser?.role === 'agent'} value={aiSettings.model} onChange={(e) => setAiSettings((old) => ({ ...old, model: e.target.value }))} placeholder="deepseek-flash" maxLength={120} required /></label>
+            <label>Провайдер<select disabled={currentUser?.role === 'agent'} value={aiSettings.provider} onChange={(e) => setAiSettings((old) => ({ ...old, ...AI_PROVIDER_PRESETS[e.target.value], provider: e.target.value }))}><option value="deepseek">DeepSeek API</option><option value="openrouter">OpenRouter</option><option value="free-deepseek-api">FreeDeepseekAPI (веб-прокси)</option><option value="openai-compatible">OpenAI-совместимый API</option></select></label>
+            <label>Модель<Input readOnly={currentUser?.role === 'agent'} value={aiSettings.model} onChange={(e) => setAiSettings((old) => ({ ...old, model: e.target.value }))} placeholder="deepseek-v4-flash" maxLength={120} required /></label>
           </div>
-          <label>API Base URL<Input readOnly={currentUser?.role === 'agent'} type="url" value={aiSettings.base_url} onChange={(e) => setAiSettings((old) => ({ ...old, base_url: e.target.value }))} placeholder="https://api.deepseek.com" required /></label>
+          <label>API Base URL<Input readOnly={currentUser?.role === 'agent'} type="url" value={aiSettings.base_url} onChange={(e) => setAiSettings((old) => ({ ...old, base_url: e.target.value }))} placeholder="https://api.deepseek.com или https://ваш-прокси/v1" required /></label>
           <label>API-ключ провайдера<Input readOnly={currentUser?.role === 'agent'} type="password" autoComplete="new-password" value={aiSettings.api_key} onChange={(e) => setAiSettings((old) => ({ ...old, api_key: e.target.value, clear_api_key: false }))} placeholder={aiStatus?.hasStoredApiKey ? 'Ключ сохранён — оставьте пустым, чтобы не менять' : 'Вставьте API-ключ DeepSeek'} /></label>
           {aiStatus?.keyError && <div className="error-box" role="alert">{aiStatus.keyError}</div>}
           {aiStatus?.hasStoredApiKey && aiStatus?.keySource !== 'environment' && currentUser?.role !== 'agent' && <label className="agent-toggle"><input type="checkbox" checked={Boolean(aiSettings.clear_api_key)} onChange={(e) => setAiSettings((old) => ({ ...old, clear_api_key: e.target.checked, api_key: '' }))} /><span><b>Удалить сохранённый API-ключ</b><small>После удаления агент перейдёт в деморежим, если ключ не задан в переменных сервера.</small></span></label>}
           <p className="small-note">Ключ шифруется на сервере перед записью в базу и никогда не возвращается в браузер. Для шифрования используется SESSION_SECRET. Ключ, сохранённый через админку, имеет приоритет над резервным ключом из серверных переменных.</p>
           <label>Инструкции ИИ-координатору<textarea rows={4} maxLength={4000} readOnly={currentUser?.role === 'agent'} value={aiSettings.instructions} onChange={(e) => setAiSettings((old) => ({ ...old, instructions: e.target.value }))} placeholder="Например: задавай максимум два вопроса за раз, пиши простым языком, не запрашивай пароли и токены…" /></label>
-          <label className="agent-toggle"><input type="checkbox" disabled={currentUser?.role === 'agent'} checked={aiSettings.enabled} onChange={(e) => setAiSettings((old) => ({ ...old, enabled: e.target.checked }))} /><span><b>Использовать ИИ-координатора</b><small>Если выключить или API недоступен, приложение явно переключится в демонстрационный режим.</small></span></label>
+          <label className="agent-toggle"><input type="checkbox" disabled={currentUser?.role === 'agent'} checked={aiSettings.enabled} onChange={(e) => setAiSettings((old) => ({ ...old, enabled: e.target.checked }))} /><span><b>Использовать ИИ-координатора</b><small>Если выключить, ИИ работает в демонстрационном режиме. Если ИИ включён, но API недоступен, клиент получает сообщение об ошибке, а не демо-ответ.</small></span></label>
           <div className="agent-settings-footer"><span className="small-note">{aiStatus?.keySource === 'environment' ? 'API-ключ задан в серверных переменных.' : aiStatus?.keySource === 'database' ? 'API-ключ сохранён в зашифрованном виде.' : 'API-ключ не настроен. Вставьте его в поле выше.'}</span><div className="agent-settings-actions"><button className="secondary-button" type="button" onClick={testAIConnection} disabled={testingAI || savingAI || currentUser?.role === 'agent'}>{testingAI ? 'Проверяем…' : 'Проверить подключение'}</button><button className="primary-button" disabled={savingAI || testingAI || currentUser?.role === 'agent'}>{savingAI ? 'Сохраняем…' : 'Сохранить настройки'} ↗</button></div></div>
         </form>
       </section>
@@ -467,7 +474,7 @@ export default function AdminPage() {
                 <div className="ai-badges"><span>{ticket.ai_category}</span><span className="priority-badge">Приоритет: {ticket.ai_priority}</span></div>
               </div>
               <div className="ticket-body"><small>Первоначальное обращение клиента</small><p>{ticket.message}</p></div>
-              <div className="ai-box"><div className="ai-box-title">✳ Итог после диалога · {ticket.ai_mode === 'ai' ? `ИИ (${ticket.ai_provider || 'API'})` : ticket.ai_mode === 'fallback' ? 'резервный режим' : 'деморежим'} · полнота {ticket.ai_completeness_score || 0}%</div><p><b>Сводка:</b> {ticket.ai_summary}</p>{ticket.handoff_summary && <details className="admin-handoff-details"><summary>Полная сводка для менеджера / разработчика</summary><pre>{ticket.handoff_summary}</pre></details>}{ticket.ai_suggested_reply && <p><b>Черновик первого ответа:</b> {ticket.ai_suggested_reply}</p>}</div>
+              <div className="ai-box"><div className="ai-box-title">✳ Итог после диалога · {ticket.ai_mode === 'ai' ? `ИИ (${ticket.ai_provider || 'API'})` : ticket.ai_mode === 'error' ? 'ошибка API' : ticket.ai_mode === 'fallback' ? 'резервный режим' : 'деморежим'} · полнота {ticket.ai_completeness_score || 0}%</div><p><b>Сводка:</b> {ticket.ai_summary}</p>{ticket.handoff_summary && <details className="admin-handoff-details"><summary>Полная сводка для менеджера / разработчика</summary><pre>{ticket.handoff_summary}</pre></details>}{ticket.ai_suggested_reply && <p><b>Черновик первого ответа:</b> {ticket.ai_suggested_reply}</p>}</div>
               {conversation.length > 0 && <details className="conversation-history"><summary>История диалога ИИ с клиентом · {conversation.length} сообщений</summary><div className="conversation-history-list">{conversation.map((message) => <div className={`history-message ${message.sender}`} key={message.id}><b>{message.sender === 'client' ? 'Клиент' : 'ИИ-координатор'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}</div></details>}
               {clientThread.length > 0 && <div className="ticket-thread admin-thread"><b>Переписка после передачи заявки</b>{clientThread.map((message) => <div className={`ticket-thread-message ${message.sender}`} key={message.id}><b>{message.sender === 'admin' ? 'Специалист' : 'Клиент'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}</div>}
               <div className="ticket-actions">
