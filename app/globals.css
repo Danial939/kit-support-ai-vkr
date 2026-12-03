@@ -831,6 +831,7 @@ body {
     opacity: 1;
   }
 }
+<<<<<<< HEAD
 
 
 /* Hero status indicator: soft, continuous pulse. */
@@ -853,3 +854,5 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .pulse { animation: none; }
 }
+=======
+>>>>>>> ebb8066b5b6ee0071d268a8aacaa7a2d7dd35c54

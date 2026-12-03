@@ -11,10 +11,21 @@ export async function POST(request) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       return NextResponse.json({ error: 'Укажите корректный email.' }, { status: 400 });
     }
+<<<<<<< HEAD
     if (!ticketId) {
       return NextResponse.json({ error: 'Укажите номер заявки.' }, { status: 400 });
     }
     const supabase = getSupabase();
+=======
+    const supabase = getSupabase();
+    if (!ticketId) {
+      const { data: tickets, error } = await supabase.from('tickets')
+        .select('id,subject,created_at,status,clients!inner(email)')
+        .eq('clients.email', normalizedEmail).order('created_at', { ascending: false }).limit(20);
+      if (error) throw new Error(error.message);
+      return NextResponse.json({ tickets: tickets || [] });
+    }
+>>>>>>> ebb8066b5b6ee0071d268a8aacaa7a2d7dd35c54
     const { data, error } = await supabase.from('tickets')
       .select('id, created_at, status, admin_reply, replied_at, clients!inner(email)')
       .eq('id', ticketId).eq('clients.email', normalizedEmail).maybeSingle();
