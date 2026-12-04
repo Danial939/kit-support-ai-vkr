@@ -10,7 +10,8 @@ export async function POST(request, { params }) {
     const { id } = await params;
     const body = await request.json();
     const email = String(body.email || '').trim().toLowerCase();
-    if (body.confirmed !== true) return NextResponse.json({ error: 'Подтвердите, что итоговая сводка верна.' }, { status: 400 });
+    const force = body.force === true;
+    if (body.confirmed !== true && !force) return NextResponse.json({ error: 'Подтвердите, что итоговая сводка верна.' }, { status: 400 });
 
     const supabase = getSupabase();
     if (!(await enforceRateLimit(supabase, request, 20, 600, 'intake-submit'))) {
@@ -26,7 +27,7 @@ export async function POST(request, { params }) {
       await supabase.from('ticket_intakes').update({ state: 'expired', updated_at: new Date().toISOString() }).eq('id', id);
       return NextResponse.json({ error: 'Срок черновика истёк. Начните новое обращение.', expired: true }, { status: 410 });
     }
-    if (intake.state !== 'ready' || Number(intake.ai_completeness_score) < 80 || (intake.ai_missing_questions || []).length > 0) {
+    if (!force && (intake.state !== 'ready' || Number(intake.ai_completeness_score) < 80 || (intake.ai_missing_questions || []).length > 0)) {
       return NextResponse.json({ error: 'ИИ ещё не подтвердил полноту заявки. Продолжите диалог и ответьте на уточняющие вопросы.' }, { status: 409 });
     }
 
@@ -57,7 +58,7 @@ export async function POST(request, { params }) {
       ai_mode: intake.ai_mode,
       ai_provider: intake.ai_provider,
       ai_model: intake.ai_model,
-      handoff_summary: `${handoff}\n\nДИАЛОГ УТОЧНЕНИЯ:\n${conversation}`.slice(0, 16000),
+      handoff_summary: `${force ? 'ЗАЯВКА ПЕРЕДАНА КЛИЕНТОМ ДО ЗАВЕРШЕНИЯ УТОЧНЕНИЯ.\n\n' : ''}${handoff}\n\nДИАЛОГ УТОЧНЕНИЯ:\n${conversation}`.slice(0, 16000),
       status: 'new',
     }).select('id, created_at').single();
     if (ticketError) throw new Error(ticketError.message);
@@ -67,7 +68,7 @@ export async function POST(request, { params }) {
     const { error: intakeUpdateError } = await supabase.from('ticket_intakes').update({ state: 'submitted', updated_at: new Date().toISOString() }).eq('id', id);
     if (intakeUpdateError) throw new Error(intakeUpdateError.message);
 
-    return NextResponse.json({ id: ticket.id, created_at: ticket.created_at, category: intake.ai_category, priority: intake.ai_priority }, { status: 201 });
+    return NextResponse.json({ id: ticket.id, created_at: ticket.created_at, category: intake.ai_category, priority: intake.ai_priority, forced: force }, { status: 201 });
   } catch (error) {
     console.error('Intake submit error:', error.message);
     return NextResponse.json({ error: 'Не удалось передать заявку специалисту. Диалог сохранён; попробуйте подтвердить отправку ещё раз.' }, { status: 500 });

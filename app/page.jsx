@@ -276,15 +276,16 @@ export default function HomePage() {
     }
   }
 
-  async function confirmHandoff() {
-    if (!intake || intakeState !== 'ready' || busy) return;
+  async function submitHandoff(force = false) {
+    if (!intake || busy || chatBusy || (!force && intakeState !== 'ready')) return;
+    if (force && !window.confirm('Передать заявку специалисту сейчас? Незаполненные детали останутся в диалоге, и специалист сможет уточнить их позже.')) return;
     setBusy(true);
     setError('');
     try {
       const response = await fetch(`/api/intakes/${intake.id}/submit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: intake.email, confirmed: true }),
+        body: JSON.stringify({ email: intake.email, confirmed: !force, force }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Не удалось передать заявку.');
@@ -305,6 +306,14 @@ export default function HomePage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function confirmHandoff() {
+    return submitHandoff(false);
+  }
+
+  function forceHandoff() {
+    return submitHandoff(true);
   }
 
   async function lookupTicket(ticketId, email) {
@@ -480,14 +489,14 @@ export default function HomePage() {
                 </form>
               )}
               {error && <div className="error-box" role="alert">{error}</div>}
-              <div className="intake-chat-foot"><span>Диалог привязан к {intake.email}</span><button type="button" className="text-button" onClick={startOver}>Начать заново</button></div>
+              <div className="intake-chat-foot"><span>Диалог привязан к {intake.email}</span><div className="intake-chat-foot-actions"><button type="button" className="text-button force-handoff-button" onClick={forceHandoff} disabled={busy || chatBusy}>Передать специалисту сейчас</button><button type="button" className="text-button" onClick={startOver} disabled={busy || chatBusy}>Начать заново</button></div></div>
             </div>
           )}
 
           {result && (
             <div className="success-card" role="status">
               <div className="success-heading"><span className="success-icon">✓</span><div><b>Заявка передана специалисту</b><p>Номер заявки: <strong>{result.id}</strong></p></div></div>
-              <p>ИИ собрал уточнения, а вы подтвердили итоговую сводку. Теперь обращение появилось во входящих у команды.</p>
+              <p>{result.forced ? 'Заявка передана без завершения уточнения. Полный диалог сохранён и будет доступен специалисту.' : 'ИИ собрал уточнения, а вы подтвердили итоговую сводку. Теперь обращение появилось во входящих у команды.'}</p>
               {result.category && <div className="result-grid"><div><small>Категория</small><b>{result.category}</b></div><div><small>Приоритет</small><b>{result.priority}</b></div></div>}
               <p className="small-note">Сохраните номер заявки и email. Проверить статус и ответ специалиста можно в блоке ниже.</p>
               <button type="button" className="secondary-button" onClick={() => setResult(null)}>Создать ещё одно обращение</button>

@@ -48,7 +48,7 @@ npm.cmd run dev
 ## Первоначальная настройка базы
 
 Для новой базы выполните весь `supabase/schema.sql` в Supabase SQL Editor.
-Для существующей БД выполните недостающие миграции по порядку. Для версии v2 начните с `supabase/migrate_v3_workflow.sql`; затем выполните `supabase/migrate_v4_ai_key.sql`, если она ещё не применялась, и `supabase/migrate_v6_client_conversation.sql` для переписки клиента со специалистом. Все эти миграции безопасно запускать повторно.
+Для существующей БД выполните недостающие миграции по порядку. Для версии v2 начните с `supabase/migrate_v3_workflow.sql`; затем выполните `supabase/migrate_v4_ai_key.sql`, если она ещё не применялась, `supabase/migrate_v6_client_conversation.sql` для переписки клиента со специалистом, `supabase/migrate_v8_ai_modes_openrouter.sql` и `supabase/migrate_v9_openrouter_default.sql`. Все эти миграции безопасно запускать повторно.
 
 Затем заполните в `.env.local`:
 
@@ -137,7 +137,7 @@ npm.cmd run build
 
 ## Провайдер OpenRouter
 
-В админке «Настройки ИИ» выберите провайдера **OpenRouter**: Base URL `https://openrouter.ai/api/v1` и модель `~recursive/flint-latest:free` подставятся автоматически. Вставьте API-ключ OpenRouter, сохраните настройки и нажмите «Проверить подключение».
+В админке «Настройки ИИ» выберите провайдера **OpenRouter**: Base URL `https://openrouter.ai/api/v1` и модель `baidu/ernie-5.5-flash-preview:free` подставятся автоматически. Вставьте API-ключ OpenRouter, сохраните настройки и нажмите «Проверить подключение». Для стабильного поведения в production используйте конкретную модель, а не маршрутизатор `openrouter/free`.
 
 Ключ хранится на сервере в зашифрованном виде и не передаётся в браузер. Бесплатные модели OpenRouter часто ограничены по частоте запросов: при ошибке HTTP 429 повторите попытку позже или выберите другую модель.
 

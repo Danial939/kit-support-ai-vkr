@@ -12,7 +12,7 @@ const ROLE_LABELS = { owner: 'Владелец', admin: 'Администрат�
 
 const AI_PROVIDER_PRESETS = {
   deepseek: { base_url: 'https://api.deepseek.com', model: 'deepseek-v4-flash' },
-  openrouter: { base_url: 'https://openrouter.ai/api/v1', model: '~recursive/flint-latest:free' },
+  openrouter: { base_url: 'https://openrouter.ai/api/v1', model: 'baidu/ernie-5.5-flash-preview:free' },
   'free-deepseek-api': { base_url: 'https://ВАШ-ДОМЕН/v1', model: 'deepseek-chat' },
   'openai-compatible': { base_url: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
 };
@@ -33,7 +33,7 @@ export default function AdminPage() {
   const [drafts, setDrafts] = useState({});
   const [filter, setFilter] = useState('all');
   const [aiStatus, setAiStatus] = useState(null);
-  const [aiSettings, setAiSettings] = useState({ enabled: true, provider: 'deepseek', base_url: 'https://api.deepseek.com', model: 'deepseek-v4-flash', instructions: '', api_key: '', clear_api_key: false });
+  const [aiSettings, setAiSettings] = useState({ enabled: true, provider: 'openrouter', base_url: 'https://openrouter.ai/api/v1', model: 'baidu/ernie-5.5-flash-preview:free', instructions: '', api_key: '', clear_api_key: false });
   const [savingAI, setSavingAI] = useState(false);
   const [testingAI, setTestingAI] = useState(false);
   const [toast, setToast] = useState('');
