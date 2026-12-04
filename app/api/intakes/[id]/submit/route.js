@@ -20,17 +20,6 @@ export async function POST(request, { params }) {
     const intake = await getIntakeForClient(supabase, id, email);
     if (!intake) return NextResponse.json({ error: 'Обращение не найдено.' }, { status: 404 });
 
-    const { data: existing } = await supabase.from('tickets').select('id, created_at').eq('intake_id', id).maybeSingle();
-    if (existing) return NextResponse.json({ id: existing.id, created_at: existing.created_at, already_submitted: true });
-
-    if (intake.state === 'expired' || new Date(intake.expires_at).getTime() < Date.now()) {
-      await supabase.from('ticket_intakes').update({ state: 'expired', updated_at: new Date().toISOString() }).eq('id', id);
-      return NextResponse.json({ error: 'Срок черновика истёк. Начните новое обращение.', expired: true }, { status: 410 });
-    }
-    if (!force && (intake.state !== 'ready' || Number(intake.ai_completeness_score) < 80 || (intake.ai_missing_questions || []).length > 0)) {
-      return NextResponse.json({ error: 'ИИ ещё не подтвердил полноту заявки. Продолжите диалог и ответьте на уточняющие вопросы.' }, { status: 409 });
-    }
-
     const messagesQuery = await supabase.from('ticket_intake_messages')
       .select('sender, content').eq('intake_id', id).order('created_at', { ascending: true });
     if (messagesQuery.error) throw new Error(messagesQuery.error.message);
@@ -42,35 +31,42 @@ export async function POST(request, { params }) {
       structured_request: intake.ai_structured_request,
     });
 
-    const { data: ticket, error: ticketError } = await supabase.from('tickets').insert({
-      intake_id: intake.id,
-      client_id: intake.client_id,
-      client_website_id: intake.client_website_id,
-      subject: intake.subject,
-      message: intake.initial_message,
-      ai_category: intake.ai_category,
-      ai_priority: intake.ai_priority,
-      ai_summary: intake.ai_summary,
-      ai_missing_info: intake.ai_missing_questions || [],
-      ai_suggested_reply: intake.ai_suggested_reply || 'Спасибо за подробное описание. Заявка передана специалисту на проверку.',
-      ai_structured_request: intake.ai_structured_request || {},
-      ai_completeness_score: intake.ai_completeness_score,
-      ai_mode: intake.ai_mode,
-      ai_provider: intake.ai_provider,
-      ai_model: intake.ai_model,
-      handoff_summary: `${force ? 'ЗАЯВКА ПЕРЕДАНА КЛИЕНТОМ ДО ЗАВЕРШЕНИЯ УТОЧНЕНИЯ.\n\n' : ''}${handoff}\n\nДИАЛОГ УТОЧНЕНИЯ:\n${conversation}`.slice(0, 16000),
-      status: 'new',
-    }).select('id, created_at').single();
-    if (ticketError) throw new Error(ticketError.message);
+    const handoffSummary = `${force ? 'ЗАЯВКА ПЕРЕДАНА КЛИЕНТОМ ДО ЗАВЕРШЕНИЯ УТОЧНЕНИЯ.\n\n' : ''}${handoff}\n\nОРИГИНАЛЬНЫЙ ДИАЛОГ:\n${conversation}`;
+    const { data: rows, error: transferError } = await supabase.rpc('submit_intake_to_specialist', {
+      p_intake_id: intake.id,
+      p_email: email,
+      p_force: force,
+      p_handoff_summary: handoffSummary,
+    });
+    if (transferError) {
+      if (/submit_intake_to_specialist|function .* does not exist/i.test(transferError.message)) {
+        throw new Error('DB_MIGRATION_REQUIRED');
+      }
+      if (/INTAKE_EXPIRED/i.test(transferError.message)) {
+        return NextResponse.json({ error: 'Срок черновика истёк. Начните новое обращение.', expired: true }, { status: 410 });
+      }
+      if (/INTAKE_NOT_READY/i.test(transferError.message)) {
+        return NextResponse.json({ error: 'ИИ ещё не подтвердил полноту заявки. Продолжите диалог и ответьте на уточняющие вопросы.' }, { status: 409 });
+      }
+      throw new Error(transferError.message);
+    }
+    const transfer = rows?.[0];
+    if (!transfer?.ticket_id) throw new Error('TRANSFER_RESULT_EMPTY');
 
-    const { error: messageUpdateError } = await supabase.from('ticket_intake_messages').update({ ticket_id: ticket.id }).eq('intake_id', id);
-    if (messageUpdateError) throw new Error(messageUpdateError.message);
-    const { error: intakeUpdateError } = await supabase.from('ticket_intakes').update({ state: 'submitted', updated_at: new Date().toISOString() }).eq('id', id);
-    if (intakeUpdateError) throw new Error(intakeUpdateError.message);
-
-    return NextResponse.json({ id: ticket.id, created_at: ticket.created_at, category: intake.ai_category, priority: intake.ai_priority, forced: force }, { status: 201 });
+    return NextResponse.json({
+      id: transfer.ticket_id,
+      created_at: transfer.ticket_created_at,
+      category: intake.ai_category,
+      priority: intake.ai_priority,
+      forced: force,
+      already_submitted: transfer.already_submitted,
+      specialist: transfer.specialist_name ? { id: transfer.specialist_id, name: transfer.specialist_name } : null,
+    }, { status: transfer.already_submitted ? 200 : 201 });
   } catch (error) {
     console.error('Intake submit error:', error.message);
-    return NextResponse.json({ error: 'Не удалось передать заявку специалисту. Диалог сохранён; попробуйте подтвердить отправку ещё раз.' }, { status: 500 });
+    const migrationRequired = error.message === 'DB_MIGRATION_REQUIRED';
+    return NextResponse.json({ error: migrationRequired
+      ? 'Передача заявок ещё не настроена в базе данных. Выполните миграцию migrate_v11_atomic_handoff.sql.'
+      : 'Не удалось передать заявку специалисту. Диалог сохранён; безопасно повторите попытку.' }, { status: 500 });
   }
 }

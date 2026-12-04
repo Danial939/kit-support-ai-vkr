@@ -1,167 +1,381 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import {
-  motion,
-  useMotionValue,
-  useMotionValueEvent,
-  useScroll,
-  useSpring,
-  useTransform,
-} from 'framer-motion';
-import { ThinkingOrb } from 'thinking-orbs';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { MotionConfig, motion } from 'framer-motion';
+import { BorderBeam } from '@/components/ui/border-beam';
+import { BotAvatar } from 'bot-avatars';
+import Lenis from 'lenis';
 import { Input } from '@/components/ui/input';
+import { InfiniteSlider } from '@/components/ui/infinite-slider';
+import AITextLoading from '@/components/ui/ai-text-loading';
 
-const initial = { client_name: '', email: '', website_url: '', subject: '', message: '', company_website: '' };
+const initial = { email: '', website_url: '', message: '', company_website: '' };
 const ACTIVE_INTAKE_KEY = 'kit-support-active-intake';
 const RECENT_TICKETS_KEY = 'kit-support-recent-tickets';
 
-const processSteps = [
-  {
-
-    time: '01', tag: 'Клиент', title: 'Создание черновика',
-    desc: 'Клиент оставляет контактные данные и описывает задачу. Система сохраняет черновик обращения.',
-  },
-  {
-    time: '02', tag: 'ИИ-координатор', title: 'Короткое уточнение задачи',
-    desc: 'ИИ определяет тип запроса, задаёт только необходимые вопросы и формирует понятную сводку. Уточнение ограничено тремя ответами клиента.',
-  },
-  {
-    time: '03', tag: 'Подтверждение клиента', title: 'Передача специалисту',
-    desc: 'Клиент проверяет итоговое описание и сам подтверждает отправку. Только после этого создаётся заявка во входящих.',
-  },
-  {
-    time: '04', tag: 'Специалист', title: 'Обработка и обратная связь',
-    desc: 'Сотрудник рассматривает заявку, меняет её статус и отвечает клиенту. Переписка доступна в блоке проверки заявки.',
-  },
-];
-
-function AnalysisCard() {
-  // Interaction borrowed from the portfolio contact card: pointer tilt + gentle horizontal drag.
-  const pointerX = useMotionValue(0);
-  const pointerY = useMotionValue(0);
-  const dragX = useMotionValue(0);
-  const tiltX = useSpring(pointerY, { stiffness: 140, damping: 18 });
-  const tiltY = useSpring(pointerX, { stiffness: 140, damping: 18 });
-  const rotateY = useTransform([tiltY, dragX], ([hoverX, drag]) => hoverX * 18 + drag * 0.035);
-  const rotateX = useTransform(tiltX, (value) => -value * 13);
-  const rotateZ = useTransform(dragX, [-100, 100], [-3, 3]);
-
-  function onPointerMove(event) {
-    if (event.pointerType === 'touch') return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    pointerX.set((event.clientX - rect.left) / rect.width - 0.5);
-    pointerY.set((event.clientY - rect.top) / rect.height - 0.5);
+async function fetchJsonWithRetry(url, options, retries = 1) {
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      const text = await response.text();
+      let data = {};
+      try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text || 'Сервер вернул некорректный ответ.' }; }
+      if (response.status < 500 || attempt === retries) return { response, data };
+      lastError = new Error(data.error || 'Сервер временно недоступен.');
+    } catch (error) {
+      lastError = error;
+      if (attempt === retries) break;
+    } finally {
+      window.clearTimeout(timeout);
+    }
   }
+  if (lastError?.name === 'AbortError') throw new Error('Сервер не ответил вовремя. Повторите передачу — дубликат не создастся.');
+  throw new Error('Не удалось связаться с сервером. Проверьте подключение и повторите передачу — дубликат не создастся.');
+}
 
-  function onPointerLeave() {
-    pointerX.set(0);
-    pointerY.set(0);
-  }
+function useTypingPlaceholder(phrase, startDelay = 350) {
+  const [typed, setTyped] = useState('');
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setTyped(phrase);
+      return undefined;
+    }
+    let index = 0;
+    let timer;
+    const typeNext = () => {
+      index += 1;
+      setTyped(phrase.slice(0, index));
+      if (index < phrase.length) timer = window.setTimeout(typeNext, /[?,.]/.test(phrase[index - 1]) ? 190 : 58);
+    };
+    setTyped('');
+    timer = window.setTimeout(typeNext, startDelay);
+    return () => window.clearTimeout(timer);
+  }, [phrase, startDelay]);
+  return typed;
+}
+
+function TypingInput({ value, placeholder, className = '', ...props }) {
+  const typed = useTypingPlaceholder(placeholder, 260);
+  return <div className={`typing-field ${className}`}>
+    {!value && <span className="typing-field-placeholder" aria-hidden="true">{typed}<i className="typing-cursor" /></span>}
+    <Input {...props} value={value} placeholder="" aria-label={placeholder} />
+  </div>;
+}
+
+function AutoGrowTextarea({ value, onChange, placeholder, className = '', minHeight = 68, submitOnEnter = false, ...props }) {
+  const ref = useRef(null);
+  const typed = useTypingPlaceholder(placeholder, 320);
+  const resize = () => {
+    const node = ref.current;
+    if (!node) return;
+    node.style.height = '0px';
+    node.style.height = `${Math.max(minHeight, node.scrollHeight)}px`;
+  };
+  useLayoutEffect(resize, [value, minHeight]);
 
   return (
-    <div className="hero-card" aria-label="Пример анализа обращения искусственным интеллектом">
-      <div className="hero-card-glow hero-card-glow-one" />
-      <div className="hero-card-glow hero-card-glow-two" />
-      <motion.div
-        className="mini-window"
-        drag="x"
-        dragConstraints={{ left: -42, right: 42 }}
-        dragElastic={0.28}
-        dragMomentum={false}
-        dragSnapToOrigin
-        whileTap={{ scale: 0.985 }}
-        onPointerMove={onPointerMove}
-        onPointerLeave={onPointerLeave}
-        style={{ x: dragX, rotateX, rotateY, rotateZ, transformPerspective: 1050 }}
-      >
-        <div className="window-top">
-          <div className="window-dots"><i /><i /><i /></div>
-          <span>AI · ПЕРВИЧНЫЙ АНАЛИЗ</span>
-        </div>
-        <div className="sample-message">
-          <span className="sample-label">ПРИМЕР ОБРАЩЕНИЯ</span>
-          <p>«После обновления сайта форма обратной связи перестала отправлять заявки»</p>
-        </div>
-        <div className="analysis-row">
-          <div><small>Категория</small><strong>Техническая ошибка</strong></div>
-          <div><small>Приоритет</small><strong className="priority">Высокий</strong></div>
-        </div>
-        <div className="ai-status">
-          <span className="check-icon">✓</span>
-          <span><b>Черновик подготовлен</b><small>Сотрудник проверит результат анализа</small></span>
-        </div>
-        <div className="card-drag-hint"><span>↔</span> Карточку можно перемещать</div>
-      </motion.div>
-      <div className="hero-caption"><span className="hero-caption-dot" /> ИИ помогает сотруднику, а не заменяет его решение</div>
+    <div className={`typing-textarea-wrap ${className}`}>
+      {!value && <span className="typing-placeholder" aria-hidden="true">{typed}<i className="typing-cursor" /></span>}
+      <textarea
+        {...props}
+        ref={ref}
+        value={value}
+        onChange={(event) => { resize(); onChange?.(event); }}
+        onKeyDown={(event) => {
+          props.onKeyDown?.(event);
+          if (submitOnEnter && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }
+        }}
+        placeholder=""
+        aria-label={placeholder}
+      />
     </div>
   );
 }
 
-function ProcessTimeline() {
-  const timelineRef = useRef(null);
-  const { scrollYProgress } = useScroll({ target: timelineRef, offset: ['start 55%', 'end 55%'] });
-  const progress = useSpring(scrollYProgress, { stiffness: 120, damping: 30, restDelta: 0.001 });
-  const [active, setActive] = useState(0);
-  const [percent, setPercent] = useState(0);
+function FallbackOrb({ size }) {
+  return <span className="orb-fallback" style={{ width: size, height: size }} aria-hidden="true"><span /></span>;
+}
 
-  useMotionValueEvent(progress, 'change', (value) => {
-    const safeProgress = Math.min(1, Math.max(0, value));
-    setActive(Math.min(processSteps.length - 1, Math.floor(safeProgress * processSteps.length)));
-    setPercent(Math.round(safeProgress * 100));
-  });
-
+// Индикатор «ИИ думает»: светящаяся сфера с вращающимся кольцом и мягкой пульсацией.
+function ThinkingOrb({ state = 'working', size = 56 }) {
   return (
-    <section className="process-section" aria-labelledby="process-title">
-      <div className="process-heading">
-        <div>
-          <div className="section-kicker">ПОСЛЕ ОТПРАВКИ</div>
-          <h2 id="process-title">Что происходит после отправки?</h2>
-        </div>
-        <p className="muted">Четыре понятных этапа — от регистрации обращения до ответа специалиста. Прокручивайте страницу, чтобы увидеть ход процесса.</p>
-      </div>
-
-      <div className="process-layout">
-        <aside className="process-aside">
-          <div className="process-status">
-            <span className="process-status-label">Путь обращения</span>
-            <strong className="process-pct">{percent}<small>%</small></strong>
-            <div className="progress-track"><motion.span className="progress-fill" style={{ scaleX: progress }} /></div>
-            <ol className="process-dots" aria-hidden="true">
-              {processSteps.map((step, index) => <li key={step.time} className={index <= active ? 'is-reached' : ''} />)}
-            </ol>
-            <div className="process-stage">
-              <span>Этап {processSteps[active].time} / 04</span>
-              <b>{processSteps[active].title}</b>
-            </div>
-            <p className="process-aside-note">Итоговый ответ клиенту отправляет и подтверждает специалист.</p>
-          </div>
-        </aside>
-
-        <div className="process-timeline" ref={timelineRef}>
-          <div className="process-line" aria-hidden="true"><motion.span className="process-line-fill" style={{ scaleY: progress }} /></div>
-          {processSteps.map((step, index) => (
-            <motion.article
-              key={step.time}
-              className={`process-step ${index === active ? 'is-active' : ''} ${index <= active ? 'is-passed' : ''}`}
-              initial={{ opacity: 0, y: 28 }}
-              whileInView={{ opacity: index <= active ? 1 : 0.56, y: 0 }}
-              viewport={{ once: true, amount: 0.18 }}
-              transition={{ duration: 0.7, delay: index * 0.06, ease: [0.22, 0.7, 0.2, 1] }}
-            >
-              <div className="step-marker"><span>{step.time}</span></div>
-              <div className="step-card">
-                <div className="step-meta"><span>{step.tag}</span><span>Этап {step.time} / 04</span></div>
-                <h3>{step.title}</h3>
-                <p>{step.desc}</p>
-              </div>
-            </motion.article>
-          ))}
-        </div>
-      </div>
-    </section>
+    <span className={`thinking-orb is-${state}`} style={{ width: size, height: size }} aria-hidden="true">
+      <span className="thinking-orb-glow" />
+      <span className="thinking-orb-core" />
+      <span className="thinking-orb-ring" />
+    </span>
   );
 }
+
+const EASE = [0.22, 0.7, 0.2, 1];
+
+function SvgIcon({ children, size = 22 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+
+const icons = {
+  chat: <path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />,
+  doc: <><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /><path d="M10 13h5M10 17h5" /></>,
+  target: <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3.5" /></>,
+  layers: <><path d="M12 3l9 5-9 5-9-5 9-5z" /><path d="M3 13l9 5 9-5" /></>,
+  help: <><circle cx="12" cy="12" r="9" /><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .9-1 1.5v.5" /><path d="M12 17h.01" /></>,
+  send: <><path d="M4 12h15" /><path d="M13 6l6 6-6 6" /></>,
+  lock: <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
+  check: <path d="M5 12.5l4.2 4.2L19 7" />,
+  chevron: <path d="M9 6l6 6-6 6" />,
+  user: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+  spark: <path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6" />,
+  monitor: <><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>,
+  gear: <><circle cx="12" cy="12" r="3" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" /></>,
+  chart: <><path d="M5 20v-6M12 20V6M19 20v-10" /><path d="M3 20h18" /></>,
+};
+
+const demoMessages = [
+  { id: 'c1', role: 'client', time: '10:24', text: 'Нужен сайт для продажи диванов.' },
+  { id: 'c2', role: 'client', time: '10:25', text: 'Важно показывать диван в сложенном и разложенном виде.' },
+  { id: 'c3', role: 'client', time: '10:26', text: 'Нужны каталог, добавление товаров и оформление заказа.' },
+  { id: 'a1', role: 'agent', time: '10:26', text: 'Собрал основное. Уточню аудиторию и способы оплаты — затем подготовлю бриф.' },
+];
+
+function BriefRow({ icon, title, text, done = false, active = false, locked = false }) {
+  return (
+    <li className={`kit-row${done ? ' is-done' : ''}${active ? ' is-active' : ''}${locked ? ' is-locked' : ''}`}>
+      <span className="kit-row-icon"><SvgIcon size={22}>{icon}</SvgIcon></span>
+      <div className="kit-row-body">
+        <b>{title}</b>
+        {typeof text === 'string' ? <p>{text}</p> : text}
+      </div>
+      <span className="kit-check" aria-hidden="true">
+        {done && <SvgIcon size={14}>{icons.check}</SvgIcon>}
+        {locked && <SvgIcon size={16}>{icons.lock}</SvgIcon>}
+      </span>
+    </li>
+  );
+}
+
+function LiveProductDemo() {
+  const [shown, setShown] = useState(0);
+  const [typing, setTyping] = useState(false);
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setShown(demoMessages.length);
+      return undefined;
+    }
+    let timer;
+    let count = 0;
+    const advance = () => {
+      if (count >= demoMessages.length) {
+        timer = window.setTimeout(() => { count = 0; setShown(0); advance(); }, 4200);
+        return;
+      }
+      if (demoMessages[count].role === 'agent') {
+        setTyping(true);
+        timer = window.setTimeout(() => {
+          setTyping(false);
+          count += 1;
+          setShown(count);
+          timer = window.setTimeout(advance, 1600);
+        }, 1500);
+      } else {
+        timer = window.setTimeout(() => {
+          count += 1;
+          setShown(count);
+          timer = window.setTimeout(advance, 900);
+        }, 800);
+      }
+    };
+    timer = window.setTimeout(advance, 700);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const reached = (step) => shown >= step;
+  const filling = shown < demoMessages.length;
+
+  return (
+    <BorderBeam borderRadius={28}>
+      <div className="kit-demo" aria-label="Пример диалога с ИИ-координатором">
+        <div className="kit-chat">
+          {demoMessages.slice(0, shown).map((message) => (
+            <motion.div
+              key={message.id}
+              className={`kit-msg is-${message.role}`}
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.5, ease: EASE }}
+            >
+              {message.role === 'agent' && <BotAvatar type="ghost" size={64} color="#8fa77f" shading="plastic" state="default" interactive turn={1.4} jumpEvery={6} />}
+              <div className="kit-bubble">
+                {message.role === 'client' && <span className="kit-msg-icon"><SvgIcon size={18}>{icons.chat}</SvgIcon></span>}
+                <p>{message.text}</p>
+                <time>{message.time}</time>
+              </div>
+            </motion.div>
+          ))}
+          {typing && (
+            <div className="kit-msg is-agent">
+              <ThinkingOrb state="working" size={64} />
+              <div className="kit-typing-dots" role="status" aria-label="ИИ печатает"><span /><span /><span /></div>
+            </div>
+          )}
+        </div>
+
+        <div className="kit-brief">
+          <div className="kit-brief-head">
+            <SvgIcon size={22}>{icons.doc}</SvgIcon>
+            <b>Бриф</b>
+            <small>(формируется)</small>
+            <em>{filling ? 'Заполняется…' : 'Готов'}</em>
+          </div>
+          <ul className="kit-brief-rows">
+            <BriefRow done={reached(1)} icon={icons.target} title="Цель" text={reached(1) ? 'Создать интернет-магазин диванов.' : '—'} />
+            <BriefRow done={reached(3)} icon={icons.layers} title="Функции" text={reached(3) ? 'Каталог, карточка товара, оформление заказа.' : '—'} />
+            <BriefRow
+              active={reached(4)}
+              icon={icons.help}
+              title="Уточнить"
+              text={reached(4) ? (
+                <ul className="kit-questions">
+                  <li>Кто основная аудитория?</li>
+                  <li>Какие способы оплаты нужны?</li>
+                  <li>Нужна ли доставка и её расчёт?</li>
+                </ul>
+              ) : 'Формируется…'}
+            />
+            <BriefRow locked icon={icons.send} title="Передача" text="После уточнения — передаём задачу команде разработки Студии КИТ." />
+          </ul>
+        </div>
+      </div>
+    </BorderBeam>
+  );
+}
+
+function Reveal({ children, delay = 0, className = '' }) {
+  return (
+    <motion.div
+      className={className}
+      initial={{ opacity: 0, y: 24 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.2 }}
+      transition={{ duration: 0.8, delay, ease: EASE }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+function GooeyLoader({ size = 40 }) {
+  const id = useId().replace(/:/g, '');
+  const filterId = `goo-${id}`;
+  return (
+    <span className="gooey-loader" role="status" aria-label="Загрузка" style={{ width: size, height: size }}>
+      <svg width="0" height="0" aria-hidden="true" focusable="false" style={{ position: 'absolute' }}>
+        <defs>
+          <filter id={filterId}>
+            <feGaussianBlur in="SourceGraphic" stdDeviation="5" result="blur" />
+            <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -9" result="goo" />
+            <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+          </filter>
+        </defs>
+      </svg>
+      <span className="gooey-blobs" style={{ filter: `url(#${filterId})` }}>
+        <span className="gooey-blob b1" />
+        <span className="gooey-blob b2" />
+        <span className="gooey-blob b3" />
+      </span>
+    </span>
+  );
+}
+
+const arrowIcon = (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M5 12h14" />
+    <path d="M13 6l6 6-6 6" />
+  </svg>
+);
+
+function ArrowButton({ as: Tag = 'button', variant = 'primary', className = '', type = 'button', loading = false, children, ...props }) {
+  return (
+    <Tag
+      className={`arrow-button ${variant === 'secondary' ? 'secondary-button' : 'primary-button'} ${className}`.trim()}
+      {...(Tag === 'button' ? { type } : {})}
+      aria-busy={loading || undefined}
+      {...props}
+    >
+      <span className="arrow-button-label">{children}</span>
+      {loading ? <GooeyLoader size={24} /> : (
+        <span className="arrow-button-icon" aria-hidden="true">
+          <span>{arrowIcon}</span>
+          <span>{arrowIcon}</span>
+        </span>
+      )}
+    </Tag>
+  );
+}
+
+const STATUS_STEPS = ['Принято', 'В работе', 'Решено'];
+
+function StatusPreview() {
+  const [step, setStep] = useState(1);
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const id = window.setInterval(() => setStep((current) => (current + 1) % STATUS_STEPS.length), 2200);
+    return () => window.clearInterval(id);
+  }, []);
+  const columnCenter = (index) => 16.667 + index * 33.333;
+  return (
+    <>
+      <div className="status-head">
+        <SvgIcon size={22}>{icons.user}</SvgIcon>
+        <b>Задача №7428</b>
+        <em className="status-badge">{STATUS_STEPS[step]}</em>
+      </div>
+      <a className="status-owner" href="#check">
+        <span className="specialist-avatar" aria-hidden="true">СР</span>
+        <p><b>Специалист команды разработки</b><small>Назначен по профилю задачи</small></p>
+        <SvgIcon size={20}>{icons.chevron}</SvgIcon>
+      </a>
+      <div className="status-stepper">
+        <div className="status-line" aria-hidden="true">
+          <motion.span className="status-line-fill" animate={{ width: `${step * 50}%` }} transition={{ duration: 0.9, ease: EASE }} />
+        </div>
+        {STATUS_STEPS.map((label, index) => (
+          <span key={label} className={`status-dot${index <= step ? ' is-reached' : ''}`} style={{ left: `${columnCenter(index)}%` }} aria-hidden="true" />
+        ))}
+        <motion.span className="status-pill" aria-hidden="true" animate={{ left: `${columnCenter(step)}%` }} transition={{ duration: 0.9, ease: EASE }} />
+        <ol className="status-labels">
+          {STATUS_STEPS.map((label, index) => <li key={label} className={index === step ? 'is-active' : ''}>{label}</li>)}
+        </ol>
+      </div>
+    </>
+  );
+}
+
+const capabilities = [
+  ['01', 'Разработка сайтов', 'Лендинги, корпоративные сайты, интернет-магазины.', icons.monitor],
+  ['02', 'Поддержка и развитие', 'Техническая поддержка и доработка сайтов.', icons.gear],
+  ['03', 'Продвижение', 'SEO, контекстная реклама, картографические сервисы.', icons.chart],
+  ['04', 'Веб-приложения и системы', 'Личные кабинеты, инфоматы, отраслевые решения.', icons.layers],
+];
+
+const partners = [
+  ['Ростсельмаш-лига','https://stdkit.ru/storage/uploads/Partner/1756895403_yTjko.png'], ['Команда Кравченко','https://stdkit.ru/storage/uploads/Partner/1756895436_GUjJR.png'],
+  ['Новая Кубань','https://stdkit.ru/storage/uploads/Partner/1756895443_uMF4V.png'], ['Стройхлам','https://stdkit.ru/storage/uploads/Partner/1756895458_p4Nuu.png'],
+  ['Флора Норильск','https://stdkit.ru/storage/uploads/Partner/1756895470_fi9xn.png'], ['Горячеключевской','https://stdkit.ru/storage/uploads/Partner/1756895517_B86RI.png'],
+  ['Кубанский казачий хор','https://stdkit.ru/storage/uploads/Partner/1756895528_an4WA.png'], ['КубГАУ','https://stdkit.ru/storage/uploads/Partner/1756895575_7UpLN.png'],
+  ['Предгорье Кавказа','https://stdkit.ru/storage/uploads/Partner/1756895587_ZTa2Z.png'], ['Мацеста Чай','https://stdkit.ru/storage/uploads/Partner/1756895599_sVVYu.png'],
+  ['НЭСК','https://stdkit.ru/storage/uploads/Partner/1756895606_zaOps.png'], ['Японский сад','https://stdkit.ru/storage/uploads/Partner/1756895613_kLXIY.png'],
+];
 
 export default function HomePage() {
   const [form, setForm] = useState(initial);
@@ -217,6 +431,15 @@ export default function HomePage() {
     if (!container) return;
     container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
   }, [chatMessages, chatBusy]);
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const lenis = new Lenis({ duration: 1.1, smoothWheel: true, wheelMultiplier: 0.9, anchors: true });
+    let frame;
+    const raf = (time) => { lenis.raf(time); frame = requestAnimationFrame(raf); };
+    frame = requestAnimationFrame(raf);
+    return () => { cancelAnimationFrame(frame); lenis.destroy(); };
+  }, []);
 
   const change = (key) => (event) => setForm((old) => ({ ...old, [key]: event.target.value }));
 
@@ -282,12 +505,11 @@ export default function HomePage() {
     setBusy(true);
     setError('');
     try {
-      const response = await fetch(`/api/intakes/${intake.id}/submit`, {
+      const { response, data } = await fetchJsonWithRetry(`/api/intakes/${intake.id}/submit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: intake.email, confirmed: !force, force }),
-      });
-      const data = await response.json();
+      }, 1);
       if (!response.ok) throw new Error(data.error || 'Не удалось передать заявку.');
       setResult(data);
       setLookup({ id: data.id, email: intake.email });
@@ -375,150 +597,167 @@ export default function HomePage() {
   }
 
   return (
-    <main className="page-shell">
-      <nav className="topbar">
-        <a className="brand" href="/">
-          <span className="brand-mark">K</span><span>КИТ <b>Support AI</b></span>
-        </a>
-        <div className="topbar-actions">
-          <a href="#check" className="nav-link">Проверить ответ</a>
-          <a href="/admin" className="nav-admin">Кабинет сотрудника <span>↗</span></a>
-        </div>
-      </nav>
-
-      <section className="hero">
-        <div className="hero-copy">
-          <div className="eyebrow"><span className="pulse" /> ИНТЕЛЛЕКТУАЛЬНАЯ ОБРАБОТКА ЗАЯВОК</div>
-          <h1>Поддержка сайта.<br /><span>Понятно. Быстро. В одном месте.</span></h1>
-          <p className="hero-text">Опишите задачу один раз. ИИ уточнит важные детали, соберёт понятное техническое описание и передаст его специалисту только после вашего подтверждения.</p>
-          <div className="hero-points">
-            <div><span>01</span> Диалог вместо повторных звонков</div>
-            <div><span>02</span> Структурированная заявка для команды</div>
-            <div><span>03</span> Контроль статуса и ответ специалиста</div>
+    <MotionConfig reducedMotion="user">
+      <main className="studio-site">
+        <nav className="studio-nav site-container">
+          <a className="studio-brand" href="#top"><span>КИТ</span><b>Студия КИТ</b></a>
+          <div className="studio-links">
+            <a href="#possibilities">Возможности</a>
+            <a href="#services">Услуги студии</a>
+            <a href="#workflow">Как это работает</a>
+            <a href="#partners">Проекты</a>
           </div>
-        </div>
-        <AnalysisCard />
-      </section>
+          <a href="#check" className="studio-nav-button">Проверить заявку</a>
+        </nav>
 
-      <div className="demo-notice"><span>Учебный прототип</span><p>Демонстрационная информационная система для ВКР, не официальный канал поддержки ООО «Студия КИТ». Не отправляйте реальные пароли, ключи доступа или конфиденциальные сведения.</p></div>
+        <section className="studio-hero site-container" id="top">
+          <Reveal><span className="studio-kicker">ИИ-ПОДДЕРЖКА ОТ СТУДИИ КИТ</span></Reveal>
+          <Reveal delay={0.08}><h1>Обращение, которое<br />понимает вас.</h1></Reveal>
+          <Reveal delay={0.16}><p>ИИ собирает контекст вашего запроса и передаёт понятную задачу в Студию КИТ.</p></Reveal>
+          <Reveal delay={0.24}><div className="hero-actions"><ArrowButton as="a" href="#request">Создать обращение</ArrowButton><a className="secondary-button hero-secondary" href="#check">Проверить статус</a></div></Reveal>
+        </section>
 
-      <section className="form-section" id="request">
-        <div className="section-heading">
-          <div className="section-kicker">НОВОЕ ОБРАЩЕНИЕ</div>
-          <h2>{intake ? 'Уточним детали вместе' : 'Расскажите, что произошло'}</h2>
+        <section className="site-container product-stage" id="possibilities">
+          <LiveProductDemo />
+          <div className="demo-cta"><ArrowButton as="a" href="#request" variant="secondary">Описать свою задачу</ArrowButton></div>
+        </section>
 
-          <p className="muted">{intake ? 'ИИ задаёт по одному вопросу за раз. Заявка передаётся специалисту только тогда, когда описание полное и понятное.' : 'Оставьте контактные данные и коротко опишите проблему или нужную доработку. Дальше ИИ задаст уточняющие вопросы по одному.'}</p>
-        </div>
-
-        <div className="form-panel">
-          {!intake && !result && (
-            <>
-            <div className="step-label"><span>01</span>Описание обращения</div>
-            <form onSubmit={submit} className="ticket-form">
-              <div className="field-row">
-                <label>Ваше имя <em>*</em><Input required maxLength={100} value={form.client_name} onChange={change('client_name')} placeholder="Как к вам обращаться?" autoComplete="name" /></label>
-                <label>Email для ответа <em>*</em><Input required type="email" maxLength={254} value={form.email} onChange={change('email')} placeholder="name@example.com" autoComplete="email" /></label>
-              </div>
-              <label>Адрес сайта <span className="optional-label">необязательно</span><Input type="url" maxLength={300} value={form.website_url} onChange={change('website_url')} placeholder="https://example.ru" /></label>
-              <label>Тема обращения <em>*</em><Input required maxLength={180} value={form.subject} onChange={change('subject')} placeholder="Например, не отправляется форма заказа" /></label>
-              <label>Опишите проблему или пожелание <em>*</em><textarea required minLength={12} maxLength={5000} rows={5} value={form.message} onChange={change('message')} placeholder="Что не работает или что хотите изменить? Опишите своими словами — детали ИИ уточнит в диалоге." /></label>
-              <label className="honeypot" aria-hidden="true">Не заполняйте это поле<input tabIndex={-1} autoComplete="off" value={form.company_website} onChange={change('company_website')} /></label>
-              {error && <div className="error-box" role="alert">{error}</div>}
-              <div className="submit-row">
-                <button className="primary-button submit-button" type="submit" disabled={busy}>
-                  <span>{busy ? 'Подключаем ИИ…' : 'Начать уточнение'}</span>
-                  <span className="submit-orb"><ThinkingOrb state={busy ? 'working' : 'listening'} size={20} theme="light" aria-label={busy ? 'ИИ подключается' : 'ИИ готов уточнить задачу'} /></span>
-                  <span className="button-arrow">↗</span>
-                </button>
-                <p className="form-footnote">Заявка пока не отправляется специалисту. Сначала ИИ поможет собрать необходимые детали.</p>
-              </div>
-            </form>
-            </>
-          )}
-
-          {intake && (
-            <div className="intake-chat">
-              <div className="step-label is-chat"><span>02</span>Уточнение с ИИ-координатором</div>
-              <div className="intake-chat-head">
-                <div className="intake-agent-mark"><ThinkingOrb state={chatBusy ? 'working' : 'breathing'} size={20} theme="light" /></div>
-
-                <div><b>ИИ-координатор</b><span>{intakeState === 'ready' ? 'Детали собраны · ожидает вашего подтверждения' : 'Отвечайте по одному вопросу: заявка передаётся, когда описание полное'}</span>{intakeAnalysis?.mode && <small className={`ai-mode-note ai-mode-${intakeAnalysis.mode}`}>{intakeAnalysis.mode === 'ai' ? `Подключена языковая модель${intakeAnalysis.provider ? ` · ${intakeAnalysis.provider}` : ''}` : intakeAnalysis.mode === 'error' ? 'ИИ сейчас недоступен · заявка не передана' : 'Демонстрационный режим · API-ключ не настроен'}</small>}</div>
-                <span className={`intake-state-pill ${intakeState === 'ready' ? 'is-ready' : ''}`}>{intakeState === 'ready' ? 'Готово' : 'Диалог'}</span>
-              </div>
-              <div className="intake-chat-messages" ref={chatMessagesRef} aria-live="polite">
-                {chatMessages.map((message) => (
-                  <div className={`chat-message ${message.sender === 'client' ? 'from-client' : 'from-agent'}`} key={message.id}>
-                   {message.sender !== 'client' && (
-  <span className="chat-avatar">
-    <span className="chat-avatar-dot">✳</span>
-  </span>
-)}
-                    <div className="chat-bubble"><p>{message.content}</p><small>{message.sender === 'client' ? 'Вы' : 'ИИ-координатор'}</small></div>
-                  </div>
-                ))}
-                {chatBusy && <div className="chat-typing"><span /><span /><span /> ИИ формирует уточняющий вопрос…</div>}
-              </div>
-
-              {intakeState === 'ready' && intakeAnalysis && (
-                <>
-                <div className="step-label is-summary"><span>03</span>Проверка и подтверждение</div>
-                <div className="handoff-preview">
-                  <div className="handoff-preview-top"><div><span className="section-kicker">СВОДКА ДЛЯ СПЕЦИАЛИСТА</span><h3>Проверьте итоговое описание</h3></div><b>{intakeAnalysis.completeness_score}%</b></div>
-                  <p className="handoff-summary-text">{intakeAnalysis.summary}</p>
-                  <div className="handoff-tags"><span>{intakeAnalysis.category}</span><span>Приоритет: {intakeAnalysis.priority}</span></div>
-                  <details className="handoff-details"><summary>Посмотреть структурированные требования</summary>
-                    <dl>{Object.entries(intakeAnalysis.structured_request || {}).filter(([, value]) => String(value || '').trim()).map(([key, value]) => (
-                      <div key={key}><dt>{({ request_type: 'Тип задачи', problem_or_goal: 'Цель / проблема', actual_result: 'Фактическое поведение', expected_result: 'Ожидаемое поведение', affected_page: 'Страница / раздел', reproduction_steps: 'Шаги воспроизведения', frequency: 'Частота', when_started: 'Когда началось', business_impact: 'Влияние на бизнес', acceptance_criteria: 'Критерии приёмки', environment: 'Среда', constraints: 'Ограничения' })[key] || key}</dt><dd>{value}</dd></div>
-                    ))}</dl>
-                  </details>
-                  <div className="handoff-actions"><button className="primary-button" onClick={confirmHandoff} disabled={busy}>{busy ? 'Передаём…' : 'Подтвердить и передать специалисту ↗'}</button><span>После подтверждения заявка появится в рабочей панели.</span></div>
+        <section className="story-section" id="workflow">
+          <div className="site-container story-grid">
+            <Reveal className="story-copy">
+              <h2>ИИ уточнит<br />только важное.</h2>
+              <p>Разберёт суть обращения и задаст несколько точных вопросов, не заставляя повторять уже сказанное.</p>
+            </Reveal>
+            <Reveal delay={0.1} className="story-ui story-question">
+              <BotAvatar type="ghost" size={72} color="#8fa77f" shading="plastic" state="default" interactive turn={1.5} jumpEvery={6} />
+              <div className="story-question-body">
+                <div className="story-bubble">
+                  <p>Уточню несколько деталей.<br />Кто ваша основная аудитория<br />и какие способы оплаты планируете?</p>
+                  <time>10:27</time>
                 </div>
-                </>
-              )}
+                <div className="story-answer">
+                  <span>Основная аудитория — частные покупатели<i className="live-caret" /></span>
+                  <span className="story-send" aria-hidden="true">→</span>
+                </div>
+              </div>
+            </Reveal>
+          </div>
 
-              {intakeState !== 'ready' && (
-                <form className="intake-chat-compose" onSubmit={sendChatMessage}>
-                  <textarea rows={2} maxLength={2500} value={chatInput} onChange={(event) => setChatInput(event.target.value)} placeholder="Ответьте на вопрос ИИ или добавьте важную деталь…" disabled={chatBusy} />
-                  <button className="primary-button" disabled={chatBusy || chatInput.trim().length < 2}>{chatBusy ? 'Отправляем…' : 'Ответить ↗'}</button>
-                </form>
-              )}
-              {intakeState === 'ready' && (
-                <form className="intake-chat-compose revise-compose" onSubmit={sendChatMessage}>
-                  <textarea rows={2} maxLength={2500} value={chatInput} onChange={(event) => setChatInput(event.target.value)} placeholder="Нужно что-то исправить или добавить? Напишите здесь…" disabled={chatBusy} />
-                  <button className="secondary-button" disabled={chatBusy || chatInput.trim().length < 2}>Добавить</button>
-                </form>
-              )}
+          <div className="site-container story-grid">
+            <Reveal className="story-copy">
+              <h2>Из переписки —<br />в готовое ТЗ.</h2>
+              <p>ИИ объединяет всю историю в цель, требования, пожелания и открытые вопросы для специалиста.</p>
+            </Reveal>
+            <Reveal delay={0.1} className="story-ui brief-preview">
+              <div className="brief-doc">
+                <div className="brief-doc-head"><SvgIcon size={22}>{icons.doc}</SvgIcon><span>Техническое задание</span></div>
+                <ul>
+                  <li className="is-done">Цель и контекст проекта</li>
+                  <li className="is-done">Функции и ключевые разделы</li>
+                  <li className="is-done">Требования и пожелания</li>
+                  <li className="is-open">Открытые вопросы</li>
+                </ul>
+              </div>
+              <div className="brief-ready">
+                <span className="brief-ready-icon"><GooeyLoader size={56} /></span>
+                <b>Готово к передаче</b>
+                <p>Задача структурирована и готова для команды Студии КИТ.</p>
+                <ArrowButton as="a" href="#check" className="brief-send">Передать специалисту</ArrowButton>
+              </div>
+            </Reveal>
+          </div>
+
+          <div className="site-container story-grid">
+            <Reveal className="story-copy">
+              <h2>Передано нужному<br />специалисту.</h2>
+              <p>Заявка назначается профильному сотруднику, а вы видите её статус и продолжаете общение.</p>
+            </Reveal>
+            <Reveal delay={0.1} className="story-ui status-preview">
+              <StatusPreview />
+            </Reveal>
+          </div>
+        </section>
+
+        <section className="conversion-section site-container" id="request">
+          <Reveal className="conversion-heading">
+            <h2>{intake ? 'Уточним детали вместе' : 'Начните с пары предложений'}</h2>
+            <p>{intake ? 'ИИ уже собирает контекст. Ответьте на один короткий вопрос.' : 'Опишите задачу — ИИ уточнит детали и передаст её нужной команде.'}</p>
+          </Reveal>
+          <BorderBeam borderRadius={26} active={!result}>
+            <div className="conversion-card">
+            {!intake && !result && <form onSubmit={submit} className="ticket-form studio-ticket-form">
+              <div className="field-row"><label>Email для ответа <em>*</em><TypingInput required type="email" maxLength={254} value={form.email} onChange={change('email')} placeholder="name@company.ru" autoComplete="email" /></label><label>Адрес сайта <span className="optional-label">необязательно</span><TypingInput type="url" maxLength={300} value={form.website_url} onChange={change('website_url')} placeholder="https://ваш-сайт.ru" /></label></div>
+              <label>Опишите задачу <em>*</em><AutoGrowTextarea submitOnEnter required minLength={12} maxLength={5000} minHeight={104} value={form.message} onChange={change('message')} placeholder="Расскажите, что нужно сделать. Можно кратко — детали ИИ уточнит в диалоге." /></label>
+              <label className="honeypot" aria-hidden="true">Не заполняйте<input tabIndex={-1} autoComplete="off" value={form.company_website} onChange={change('company_website')} /></label>
               {error && <div className="error-box" role="alert">{error}</div>}
-              <div className="intake-chat-foot"><span>Диалог привязан к {intake.email}</span><div className="intake-chat-foot-actions"><button type="button" className="text-button force-handoff-button" onClick={forceHandoff} disabled={busy || chatBusy}>Передать специалисту сейчас</button><button type="button" className="text-button" onClick={startOver} disabled={busy || chatBusy}>Начать заново</button></div></div>
-            </div>
-          )}
+              <div className="conversion-submit"><ArrowButton type="submit" disabled={busy} loading={busy}>{busy ? 'Подключаем ИИ…' : 'Создать обращение'}</ArrowButton><div className="form-bot"><BotAvatar type="ghost" size={58} color="#8fa77f" shading="plastic" state={busy ? 'working' : 'default'} interactive turn={1.5} jumpEvery={7} /><p>ИИ уточнит детали<br />и подготовит бриф</p></div></div>
+            </form>}
 
-          {result && (
-            <div className="success-card" role="status">
-              <div className="success-heading"><span className="success-icon">✓</span><div><b>Заявка передана специалисту</b><p>Номер заявки: <strong>{result.id}</strong></p></div></div>
-              <p>{result.forced ? 'Заявка передана без завершения уточнения. Полный диалог сохранён и будет доступен специалисту.' : 'ИИ собрал уточнения, а вы подтвердили итоговую сводку. Теперь обращение появилось во входящих у команды.'}</p>
-              {result.category && <div className="result-grid"><div><small>Категория</small><b>{result.category}</b></div><div><small>Приоритет</small><b>{result.priority}</b></div></div>}
-              <p className="small-note">Сохраните номер заявки и email. Проверить статус и ответ специалиста можно в блоке ниже.</p>
-              <button type="button" className="secondary-button" onClick={() => setResult(null)}>Создать ещё одно обращение</button>
-            </div>
-          )}
-        </div>
-      </section>
+            {intake && <div className="intake-chat studio-intake"><div className="intake-chat-head"><BotAvatar type="ghost" size={62} color="#8fa77f" shading="plastic" state={chatBusy ? 'working' : 'default'} interactive turn={1.5} jumpEvery={5} /><div><b>ИИ-координатор</b><span>{intakeState === 'ready' ? 'Бриф готов к подтверждению' : 'Собирает контекст по всей переписке'}</span></div><span className={`intake-state-pill ${intakeState === 'ready' ? 'is-ready' : ''}`}>{intakeState === 'ready' ? 'Готово' : 'Онлайн'}</span></div>
+              <div className="intake-chat-messages" ref={chatMessagesRef} aria-live="polite">{chatMessages.map((message) => <div className={`chat-message ${message.sender === 'client' ? 'from-client' : 'from-agent'}`} key={message.id}>{message.sender !== 'client' && <BotAvatar type="ghost" size={34} color="#8fa77f" shading="plastic" state="default" interactive turn={1.3} jumpEvery={9} />}<div className="chat-bubble"><p>{message.content}</p><small>{message.sender === 'client' ? 'Вы' : 'ИИ-координатор'}</small></div></div>)}{chatBusy && <div className="chat-typing"><BotAvatar type="ghost" size={34} color="#8fa77f" shading="plastic" state="working" interactive turn={1.3} jumpEvery={9} /><AITextLoading texts={['ИИ печатает ответ…', 'Подбираю формулировку…', 'Уточняю детали…']} interval={1800} className="text-base font-semibold" containerClassName="p-0" /></div>}</div>
+              {intakeState === 'ready' && intakeAnalysis && <div className="handoff-preview"><div className="handoff-preview-top"><div><span className="section-kicker">ГОТОВЫЙ БРИФ</span><h3>Проверьте итоговое описание</h3></div><b>{intakeAnalysis.completeness_score}%</b></div><p className="handoff-summary-text">{intakeAnalysis.summary}</p><div className="handoff-tags"><span>{intakeAnalysis.category}</span><span>Приоритет: {intakeAnalysis.priority}</span></div><div className="handoff-actions"><ArrowButton onClick={confirmHandoff} disabled={busy} loading={busy}>{busy ? 'Передаём…' : 'Подтвердить и передать'}</ArrowButton></div></div>}
+              <form className="intake-chat-compose" onSubmit={sendChatMessage}><AutoGrowTextarea submitOnEnter maxLength={2500} minHeight={62} value={chatInput} onChange={(event) => setChatInput(event.target.value)} placeholder={intakeState === 'ready' ? 'Нужно что-то исправить или добавить?' : 'Ответьте на вопрос ИИ или добавьте важную деталь…'} disabled={chatBusy} /><button className={intakeState === 'ready' ? 'secondary-button' : 'primary-button'} disabled={chatBusy || chatInput.trim().length < 2}>{chatBusy ? <><GooeyLoader size={20} /> Отправляем…</> : 'Отправить'}</button></form>
+              {error && <div className="error-box" role="alert">{error}</div>}<div className="intake-chat-foot"><span>Диалог привязан к {intake.email}</span><div><button type="button" className="text-button" onClick={forceHandoff} disabled={busy || chatBusy}>Передать сейчас</button><button type="button" className="text-button" onClick={startOver}>Начать заново</button></div></div>
+            </div>}
 
-      <ProcessTimeline />
+            {result && <div className="success-card" role="status"><div className="success-heading"><span className="success-icon">✓</span><div><b>Заявка передана специалисту</b><p>Номер: <strong>{result.id}</strong></p></div></div>{result.specialist?.name && <p>Назначенный специалист: <b>{result.specialist.name}</b></p>}<button type="button" className="secondary-button" onClick={() => setResult(null)}>Создать ещё одно обращение</button></div>}
+          </div>
+          </BorderBeam>
+        </section>
 
-      <section className="lookup-section" id="check">
-        <div>
-          <div className="section-kicker">ОБРАТНАЯ СВЯЗЬ</div>
-          <h2>Проверить ответ по заявке</h2>
+        <section className="services-section site-container" id="services">
+          <span className="studio-kicker">ВОЗМОЖНОСТИ СТУДИИ КИТ</span>
+          <h2>От идеи до работающего<br />цифрового продукта.</h2>
+          <div className="capability-list">
+            {capabilities.map(([number, title, description, icon], index) => (
+              <motion.article
+                key={number}
+                className={index % 2 ? 'is-reverse' : ''}
+                initial={{ opacity: 0, y: 24 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.4 }}
+                transition={{ duration: 0.6, delay: index * 0.05, ease: EASE }}
+              >
+                <strong>{number}</strong>
+                <span className="cap-divider" aria-hidden="true" />
+                <span className="cap-icon" aria-hidden="true"><SvgIcon size={44}>{icon}</SvgIcon></span>
+                <h3>{title}</h3>
+                <div className="cap-text"><p>{description}</p></div>
+              </motion.article>
+            ))}
+          </div>
+        </section>
 
-          <p className="muted">Введите email. Номер заявки можно указать сразу или оставить пустым, чтобы найти последние обращения.</p>
+        <section className="partners-section" id="partners">
+          <div className="site-container">
+            <h2>Нам доверяют сложные задачи</h2>
+          </div>
+          <div className="partners-slider">
+            <span className="partners-arrow is-left" aria-hidden="true">‹</span>
+            <InfiniteSlider gap={56} speed={36} speedOnHover={10}>
+              {partners.map(([name, src]) => (
+                <div className="partner-logo" key={name}>
+                  <img src={src} alt={name} loading="lazy" />
+                  <span>{name}</span>
+                </div>
+              ))}
+            </InfiniteSlider>
+            <span className="partners-arrow is-right" aria-hidden="true">›</span>
+          </div>
+        </section>
+
+        <section className="studio-lookup site-container" id="check">
+          <div className="lookup-card">
+            <div className="lookup-intro">
+              <h2>Проверить статус</h2>
+              <p className="muted">Введите email и номер заявки, чтобы увидеть статус и ответ специалиста.</p>
+              <a className="lookup-new-link" href="#request">Нет заявки? Создать обращение →</a>
           {recentTickets.length > 0 && <div className="recent-tickets"><b>Ваши заявки на этом устройстве</b>{recentTickets.map((ticket) => <button type="button" key={ticket.id} onClick={() => { setLookup({ id: ticket.id, email: ticket.email }); setLookupResult(null); setLookupError(''); }}>№ {ticket.id.slice(0, 8)} · {ticket.email}</button>)}</div>}
-        </div>
+            </div>
         <form className="lookup-form" onSubmit={checkReply}>
-          <label>Номер заявки <span className="optional-label">необязательно</span><Input value={lookup.id} onChange={(event) => setLookup((old) => ({ ...old, id: event.target.value }))} placeholder="Можно оставить пустым" /></label>
-          <label>Email<Input required type="email" value={lookup.email} onChange={(event) => setLookup((old) => ({ ...old, email: event.target.value }))} placeholder="name@example.com" /></label>
-          <button className="secondary-button" disabled={lookupBusy}>{lookupBusy ? 'Проверяем…' : 'Проверить статус'} <span>↗</span></button>
+          <label>Номер заявки <span className="optional-label">необязательно</span><TypingInput value={lookup.id} onChange={(event) => setLookup((old) => ({ ...old, id: event.target.value }))} placeholder="Например, 4e3f…" /></label>
+          <label>Email<TypingInput required type="email" value={lookup.email} onChange={(event) => setLookup((old) => ({ ...old, email: event.target.value }))} placeholder="name@company.ru" /></label>
+          <ArrowButton variant="secondary" type="submit" disabled={lookupBusy} loading={lookupBusy}>{lookupBusy ? 'Проверяем…' : 'Проверить статус'}</ArrowButton>
           {lookupError && <div className="error-box" role="alert">{lookupError}</div>}
         </form>
         {lookupChoices.length > 0 && <div className="lookup-choices"><b>Найдены ваши заявки</b>{lookupChoices.map((ticket) => <button type="button" key={ticket.id} onClick={() => { setLookup((old) => ({ ...old, id: ticket.id })); lookupTicket(ticket.id, lookup.email); }}><span>{ticket.subject}</span><small>{statusLabel(ticket.status)} · {new Date(ticket.created_at).toLocaleDateString('ru-RU')}</small></button>)}</div>}
@@ -526,12 +765,25 @@ export default function HomePage() {
           <div className="ticket-thread" aria-label="Переписка по заявке">
             {(lookupResult.messages || []).length > 0 && (lookupResult.messages || []).map((message) => <div className={`ticket-thread-message ${message.sender}`} key={message.id}><b>{message.sender === 'admin' ? 'Специалист' : 'Вы'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}
           </div>
-          {!['resolved', 'closed'].includes(lookupResult.status) && <form className="ticket-message-form" onSubmit={sendTicketMessage}><textarea rows={3} maxLength={4000} value={ticketMessage} onChange={(event) => setTicketMessage(event.target.value)} placeholder="Ответьте специалисту или добавьте важную деталь…" /><button className="secondary-button" disabled={ticketMessageBusy || ticketMessage.trim().length < 2}>{ticketMessageBusy ? 'Отправляем…' : 'Отправить сообщение'}</button></form>}
+          {!['resolved', 'closed'].includes(lookupResult.status) && <form className="ticket-message-form" onSubmit={sendTicketMessage}><AutoGrowTextarea submitOnEnter maxLength={4000} minHeight={74} value={ticketMessage} onChange={(event) => setTicketMessage(event.target.value)} placeholder="Ответьте специалисту или добавьте важную деталь…" /><button className="secondary-button" disabled={ticketMessageBusy || ticketMessage.trim().length < 2}>{ticketMessageBusy ? <><GooeyLoader size={20} /> Отправляем…</> : 'Отправить сообщение'}</button></form>}
         </div>}
-      </section>
+          </div>
+        </section>
 
-      <footer><span>КИТ Support AI · Демонстрационный прототип ВКР</span><div><a href="/admin">Вход для сотрудника ↗</a><a href="#request">Наверх ↑</a></div></footer>
-    </main>
+        <footer className="studio-footer site-container">
+          <a className="studio-brand" href="#top"><span>КИТ</span><b>Студия КИТ</b></a>
+          <p>Сложное становится простым.</p>
+          <nav className="footer-links" aria-label="Разделы сайта">
+            <a href="#possibilities">Возможности</a>
+            <a href="#services">Услуги студии</a>
+            <a href="#workflow">Как это работает</a>
+            <a href="#partners">Проекты</a>
+            <a href="/admin">Кабинет сотрудника ↗</a>
+          </nav>
+          <small>© ООО «Студия КИТ», {new Date().getFullYear()}</small>
+        </footer>
+      </main>
+    </MotionConfig>
   );
 }
 

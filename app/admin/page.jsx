@@ -48,6 +48,7 @@ export default function AdminPage() {
   const [resetPassword, setResetPassword] = useState('');
   const [resetPasswordConfirm, setResetPasswordConfirm] = useState('');
   const [resetSaving, setResetSaving] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState('');
   const knownTicketIds = useRef(null);
 
   const loadAIStatus = useCallback(async () => {
@@ -201,6 +202,18 @@ export default function AdminPage() {
       setToast('Сообщение сохранено и доступно клиенту в просмотре заявки.');
     } catch (sendError) { setError(sendError.message || 'Ошибка отправки сообщения.'); }
     finally { setBusy(false); }
+  }
+
+  async function copyPrompt(ticket) {
+    const prompt = String(ticket.ai_structured_request?.improved_prompt || ticket.handoff_summary || '').trim();
+    if (!prompt) return;
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopiedPrompt(ticket.id);
+      window.setTimeout(() => setCopiedPrompt((current) => current === ticket.id ? '' : current), 2000);
+    } catch {
+      setError('Не удалось скопировать промт. Разрешите браузеру доступ к буферу обмена.');
+    }
   }
 
   async function saveAISettings(event) {
@@ -471,11 +484,20 @@ export default function AdminPage() {
               <div className="ticket-topline"><span className="ticket-id">#{ticket.id.slice(0, 8)}</span><span className="ticket-date">{new Date(ticket.created_at).toLocaleString('ru-RU')}</span><span className={`status-pill status-${ticket.status}`}>{STATUS.find(([value]) => value === ticket.status)?.[1] || ticket.status}</span></div>
               <div className="ticket-title-row">
                 <div><h3>{ticket.subject}</h3><p className="muted">{clientName} · {clientEmail}{siteUrl ? ` · ${siteUrl}` : ''}</p></div>
-                <div className="ai-badges"><span>{ticket.ai_category}</span><span className="priority-badge">Приоритет: {ticket.ai_priority}</span></div>
+                <div className="ai-badges"><span>{ticket.ai_category}</span><span className="priority-badge">Приоритет: {ticket.ai_priority}</span>{ticket.assigned_specialist?.display_name && <span>Специалист: {ticket.assigned_specialist.display_name}</span>}</div>
               </div>
               <div className="ticket-body"><small>Первоначальное обращение клиента</small><p>{ticket.message}</p></div>
-              <div className="ai-box"><div className="ai-box-title">✳ Итог после диалога · {ticket.ai_mode === 'ai' ? `ИИ (${ticket.ai_provider || 'API'})` : ticket.ai_mode === 'error' ? 'ошибка API' : ticket.ai_mode === 'fallback' ? 'резервный режим' : 'деморежим'} · полнота {ticket.ai_completeness_score || 0}%</div><p><b>Сводка:</b> {ticket.ai_summary}</p>{ticket.handoff_summary && <details className="admin-handoff-details"><summary>Полная сводка для менеджера / разработчика</summary><pre>{ticket.handoff_summary}</pre></details>}{ticket.ai_suggested_reply && <p><b>Черновик первого ответа:</b> {ticket.ai_suggested_reply}</p>}</div>
-              {conversation.length > 0 && <details className="conversation-history"><summary>История диалога ИИ с клиентом · {conversation.length} сообщений</summary><div className="conversation-history-list">{conversation.map((message) => <div className={`history-message ${message.sender}`} key={message.id}><b>{message.sender === 'client' ? 'Клиент' : 'ИИ-координатор'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}</div></details>}
+              {conversation.length > 0 && <details className="conversation-history" open><summary>Оригинальная переписка · {conversation.length} сообщений</summary><div className="conversation-history-list">{conversation.map((message) => <div className={`history-message ${message.sender}`} key={message.id}><b>{message.sender === 'client' ? 'Клиент' : 'ИИ-координатор'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}</div></details>}
+              <div className="ai-box ai-analysis-box">
+                <div className="ai-box-title">✳ Анализ всей переписки · {ticket.ai_mode === 'ai' ? `ИИ (${ticket.ai_provider || 'API'})` : ticket.ai_mode === 'error' ? 'ошибка API' : 'деморежим'} · полнота {ticket.ai_completeness_score || 0}%</div>
+                <section><h4>1. Суть задачи</h4><p>{ticket.ai_summary || 'Суть задачи пока не сформирована.'}</p></section>
+                <section><h4>2. Подробное описание проекта</h4><p>{ticket.ai_structured_request?.project_description || ticket.ai_structured_request?.problem_or_goal || 'Описание пока не сформировано.'}</p></section>
+                <section><h4>3. Функциональные требования</h4><pre>{ticket.ai_structured_request?.functional_requirements || 'Не указаны.'}</pre></section>
+                <section><h4>4. Дополнительные пожелания</h4><pre>{ticket.ai_structured_request?.additional_wishes || 'Не указаны.'}</pre></section>
+                <section><h4>5. Неуточнённые моменты</h4><pre>{ticket.ai_structured_request?.unknowns || 'Существенных неуточнённых моментов нет.'}</pre></section>
+                <section className="improved-prompt"><div className="prompt-heading"><h4>6. Готовый улучшенный промт</h4><button type="button" className="secondary-button copy-prompt-button" onClick={() => copyPrompt(ticket)}>{copiedPrompt === ticket.id ? 'Скопировано ✓' : 'Копировать промт'}</button></div><pre>{ticket.ai_structured_request?.improved_prompt || ticket.handoff_summary || 'Промт пока не сформирован.'}</pre></section>
+                {ticket.ai_suggested_reply && <p><b>Черновик первого ответа:</b> {ticket.ai_suggested_reply}</p>}
+              </div>
               {clientThread.length > 0 && <div className="ticket-thread admin-thread"><b>Переписка после передачи заявки</b>{clientThread.map((message) => <div className={`ticket-thread-message ${message.sender}`} key={message.id}><b>{message.sender === 'admin' ? 'Специалист' : 'Клиент'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}</div>}
               <div className="ticket-actions">
                 <label>Статус<select value={ticket.status} onChange={(e) => updateTicket(ticket.id, { status: e.target.value })}>{STATUS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
