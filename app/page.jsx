@@ -433,7 +433,7 @@ export default function HomePage() {
   }, [chatMessages, chatBusy]);
 
   useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || window.matchMedia('(pointer: coarse)').matches) return undefined;
     const lenis = new Lenis({ duration: 1.1, smoothWheel: true, wheelMultiplier: 0.9, anchors: true });
     let frame;
     const raf = (time) => { lenis.raf(time); frame = requestAnimationFrame(raf); };
