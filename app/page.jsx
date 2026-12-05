@@ -650,7 +650,7 @@ export default function HomePage() {
     <MotionConfig reducedMotion="user">
       <main className="studio-site">
         <nav className="studio-nav site-container">
-          <a className="studio-brand" href="#top"><span>КИТ</span><b>Студия КИТ</b></a>
+          <a className="studio-brand" href="#top"><span>КИТ</span><b>КИТ Поддержка</b></a>
           <div className="studio-links">
             <a href="#possibilities">Возможности</a>
             <a href="#services">Услуги студии</a>
@@ -839,7 +839,7 @@ export default function HomePage() {
         </section>
 
         <footer className="studio-footer site-container">
-          <a className="studio-brand" href="#top"><span>КИТ</span><b>Студия КИТ</b></a>
+          <a className="studio-brand" href="#top"><span>КИТ</span><b>КИТ Поддержка</b></a>
           <p>Сложное становится простым.</p>
           <nav className="footer-links" aria-label="Разделы сайта">
             <a href="#possibilities">Возможности</a>

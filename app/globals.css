@@ -1497,3 +1497,16 @@ a.status-owner:hover { border-color: rgba(83, 109, 73, .4); background: #fbfbf6;
   .studio-site .story-copy p { font-size: 16px; }
   .studio-site .story-question { min-width: 0; }
 }
+
+/* v13.17 — мобильная версия мини-чата «ИИ уточнит»: аватар слева, текст и поле ответа помещаются в ширину экрана */
+@media (max-width: 640px) {
+  .studio-site .story-question { flex-direction: row; align-items: flex-start; gap: 12px; padding: 16px; }
+  .studio-site .story-question > :first-child { flex: 0 0 48px; max-width: 48px; max-height: 48px; }
+  .studio-site .story-question-body { gap: 10px; min-width: 0; }
+  .studio-site .story-bubble { padding: 14px 16px; }
+  .studio-site .story-bubble p { font-size: 15px; line-height: 1.5; }
+  .studio-site .story-bubble time { position: static; display: block; margin-top: 6px; text-align: right; font-size: 12px; }
+  .studio-site .story-answer { align-items: center; gap: 10px; padding: 6px 6px 6px 14px; min-height: 52px; }
+  .studio-site .story-answer span:first-child { white-space: normal; font-size: 15px; line-height: 1.35; overflow: visible; text-overflow: clip; }
+  .studio-site .story-send { flex: 0 0 40px; width: 40px; height: 40px; }
+}
