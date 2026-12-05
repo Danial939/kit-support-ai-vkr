@@ -223,8 +223,10 @@ function LiveProductDemo() {
           ))}
           {typing && (
             <div className="kit-msg is-agent">
-              <ThinkingOrb state="working" size={64} />
-              <div className="kit-typing-dots" role="status" aria-label="ИИ печатает"><span /><span /><span /></div>
+              <BotAvatar type="ghost" size={44} color="#8fa77f" shading="plastic" state="working" interactive turn={1.3} jumpEvery={9} />
+              <div className="kit-typing-text" role="status" aria-label="ИИ печатает ответ">
+                <AITextLoading texts={['ИИ печатает ответ…', 'Подбираю формулировку…', 'Уточняю детали…']} interval={1800} className="text-base font-semibold" containerClassName="p-0" />
+              </div>
             </div>
           )}
         </div>

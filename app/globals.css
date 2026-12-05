@@ -1482,3 +1482,18 @@ a.status-owner:hover { border-color: rgba(83, 109, 73, .4); background: #fbfbf6;
 .kit-row-body { grid-template-columns: 96px minmax(0, 1fr); }
 @media (max-width: 960px) { .kit-demo { grid-template-columns: 1fr; gap: 14px; } }
 @media (max-width: 640px) { .kit-brief { padding: 16px; } .kit-row-body { grid-template-columns: 1fr; } }
+
+/* v13.16 — индикатор «ИИ печатает» в демо как в чате; сетка блоков не шире экрана на телефоне */
+.kit-typing-text { display: flex; align-items: center; min-width: 0; }
+.kit-msg.is-agent:has(.kit-typing-text) { align-items: center; }
+.story-grid { grid-template-columns: minmax(0, 1fr); }
+.story-grid > * { min-width: 0; max-width: 100%; }
+@media (min-width: 961px) { .story-grid { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); } }
+@media (max-width: 960px) {
+  .story-grid { grid-template-columns: minmax(0, 1fr) !important; }
+}
+@media (max-width: 640px) {
+  .studio-site .story-copy h2 { font-size: 32px; line-height: 1.06; }
+  .studio-site .story-copy p { font-size: 16px; }
+  .studio-site .story-question { min-width: 0; }
+}
