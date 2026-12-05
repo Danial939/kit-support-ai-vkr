@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getSupabase } from '../../../lib/db';
 import { enforceRateLimit } from '../../../lib/security';
+import { checkEmailDeliverable } from '../../../lib/email';
+import { consumeVerifiedEmail } from '../../../lib/email-verification';
 import { buildAndSaveAssistantTurn, validateContactAndRequest } from '../../../lib/intake-workflow';
 
 export const runtime = 'nodejs';
@@ -10,9 +12,15 @@ export async function POST(request) {
     const body = await request.json();
     if (body.company_website) return NextResponse.json({ error: 'Не удалось начать обращение.' }, { status: 400 });
     const contact = validateContactAndRequest(body);
+    if ((await checkEmailDeliverable(contact.email)) === 'invalid') {
+      return NextResponse.json({ error: 'Почтовый домен не найден или не принимает письма. Проверьте адрес электронной почты.' }, { status: 400 });
+    }
     const supabase = getSupabase();
     const allowed = await enforceRateLimit(supabase, request, 10, 600, 'intake-create');
     if (!allowed) return NextResponse.json({ error: 'Слишком много новых обращений с этого подключения. Попробуйте позже.' }, { status: 429 });
+    if (!(await consumeVerifiedEmail(supabase, contact.email))) {
+      return NextResponse.json({ error: 'Подтвердите почту: запросите код и введите его из письма.' }, { status: 400 });
+    }
 
     const { data: client, error: clientError } = await supabase.from('clients')
       .upsert({ full_name: contact.client_name, email: contact.email, updated_at: new Date().toISOString() }, { onConflict: 'email' })

@@ -1443,3 +1443,42 @@ a.status-owner:hover { border-color: rgba(83, 109, 73, .4); background: #fbfbf6;
   .studio-site .studio-hero h1 { font-size: 34px; }
   .studio-site .story-copy h2, .studio-site .conversion-heading h2 { font-size: 30px; }
 }
+
+/* v13.13 — один поиск по почте или номеру, номер заявки на виду */
+.studio-site .lookup-form { grid-template-columns: minmax(0, 1fr) auto; }
+.studio-site .lookup-form.has-owner { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+.lookup-owner-email { animation: kit-fade-up .35s ease both; }
+.recent-tickets button { display: grid; gap: 2px; text-align: left; text-decoration: none; }
+.recent-tickets .recent-number { font-size: 15px; font-weight: 800; color: var(--studio-ink); letter-spacing: .02em; }
+.recent-tickets .recent-email { font-size: 14px; font-weight: 500; color: var(--studio-muted); text-decoration: underline; }
+.lookup-choices button small { font-size: 14px; }
+@media (max-width: 960px) {
+  .studio-site .lookup-form.has-owner { grid-template-columns: 1fr; }
+}
+
+/* v13.14 — подтверждение почты кодом и минималистичное демо */
+.email-verify { display: grid; gap: 8px; }
+.email-verify .field-label { font-size: 15px; font-weight: 600; color: #373a35; }
+.email-verify-row, .email-code-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.email-verify-button, .email-confirm-button { min-height: 52px; white-space: nowrap; }
+.email-verified { font-size: 14px; font-weight: 700; color: var(--studio-green-dark); }
+.email-error { font-size: 14px; font-weight: 600; color: #a2483d; }
+@media (max-width: 640px) { .email-verify-row, .email-code-row { grid-template-columns: 1fr; } }
+
+/* демо: без рамки и тяжёлых теней, компактнее */
+.kit-demo { padding: 0; background: none; box-shadow: none; grid-template-columns: minmax(0, 1fr) minmax(0, .85fr); gap: 20px; }
+.kit-chat { gap: 10px; }
+.kit-bubble { padding: 12px 52px 12px 16px; border-radius: 14px; box-shadow: none; border-color: rgba(25, 26, 24, .07); }
+.kit-bubble p { font-size: 15px; }
+.kit-bubble time { top: 13px; right: 14px; }
+.kit-msg.is-client .kit-bubble { padding-left: 46px; }
+.kit-msg-icon { left: 15px; top: 14px; }
+.kit-msg.is-agent .kit-bubble { background: #fbfaf6; }
+.kit-brief { padding: 20px 22px; box-shadow: none; border: 1px solid var(--studio-rule); border-radius: 18px; }
+.kit-brief-rows { margin-top: 10px; }
+.kit-row { padding: 13px 0; }
+.kit-row-body b { font-size: 15px; }
+.kit-row-body p, .kit-questions { font-size: 14px; }
+.kit-row-body { grid-template-columns: 96px minmax(0, 1fr); }
+@media (max-width: 960px) { .kit-demo { grid-template-columns: 1fr; gap: 14px; } }
+@media (max-width: 640px) { .kit-brief { padding: 16px; } .kit-row-body { grid-template-columns: 1fr; } }

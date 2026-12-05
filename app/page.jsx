@@ -203,8 +203,7 @@ function LiveProductDemo() {
   const filling = shown < demoMessages.length;
 
   return (
-    <BorderBeam borderRadius={28}>
-      <div className="kit-demo" aria-label="Пример диалога с ИИ-координатором">
+    <div className="kit-demo" aria-label="Пример диалога с ИИ-координатором">
         <div className="kit-chat">
           {demoMessages.slice(0, shown).map((message) => (
             <motion.div
@@ -256,7 +255,7 @@ function LiveProductDemo() {
           </ul>
         </div>
       </div>
-    </BorderBeam>
+    </div>
   );
 }
 
@@ -393,6 +392,49 @@ export default function HomePage() {
   const [lookupResult, setLookupResult] = useState(null);
   const [lookupChoices, setLookupChoices] = useState([]);
   const [lookupError, setLookupError] = useState('');
+  const [ownerEmail, setOwnerEmail] = useState('');
+  const [emailStep, setEmailStep] = useState('idle');
+  const [emailCode, setEmailCode] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailError, setEmailError] = useState('');
+  const emailVerified = emailStep === 'verified';
+
+  async function requestEmailCode() {
+    setEmailBusy(true);
+    setEmailError('');
+    try {
+      const response = await fetch('/api/email-codes', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: form.email }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Не удалось отправить код.');
+      setEmailStep('sent');
+      setEmailCode('');
+    } catch (requestError) {
+      setEmailError(requestError.message || 'Не удалось отправить код.');
+    } finally {
+      setEmailBusy(false);
+    }
+  }
+
+  async function confirmEmailCode() {
+    setEmailBusy(true);
+    setEmailError('');
+    try {
+      const response = await fetch('/api/email-codes/verify', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: form.email, code: emailCode }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Неверный код.');
+      setEmailStep('verified');
+    } catch (verifyError) {
+      setEmailError(verifyError.message || 'Не удалось проверить код.');
+    } finally {
+      setEmailBusy(false);
+    }
+  }
   const [recentTickets, setRecentTickets] = useState([]);
   const [ticketMessage, setTicketMessage] = useState('');
   const [ticketMessageBusy, setTicketMessageBusy] = useState(false);
@@ -445,6 +487,10 @@ export default function HomePage() {
 
   async function submit(event) {
     event.preventDefault();
+    if (!emailVerified) {
+      setError('Сначала подтвердите почту: запросите код и введите его из письма.');
+      return;
+    }
     setBusy(true);
     setError('');
     setResult(null);
@@ -538,7 +584,7 @@ export default function HomePage() {
     return submitHandoff(true);
   }
 
-  async function lookupTicket(ticketId, email) {
+  async function lookupTicket(ticketId, email, code = '') {
     setLookupBusy(true);
     setLookupError('');
     setLookupResult(null);
@@ -547,10 +593,11 @@ export default function HomePage() {
       const response = await fetch('/api/tickets/lookup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: ticketId, email }),
+        body: JSON.stringify({ id: ticketId, email, code }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Не удалось найти заявку.');
+      setOwnerEmail(email);
       if (data.tickets) {
         setLookupChoices(data.tickets);
         if (!data.tickets.length) setLookupError('По этому email заявок не найдено.');
@@ -564,7 +611,9 @@ export default function HomePage() {
 
   async function checkReply(event) {
     event.preventDefault();
-    await lookupTicket(lookup.id, lookup.email);
+    const query = lookup.id.trim();
+    if (query.includes('@')) await lookupTicket('', query, '');
+    else await lookupTicket('', lookup.email, query);
   }
 
   async function sendTicketMessage(event) {
@@ -575,12 +624,12 @@ export default function HomePage() {
     try {
       const response = await fetch(`/api/tickets/${lookupResult.id}/messages`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: lookup.email, message: ticketMessage }),
+        body: JSON.stringify({ email: ownerEmail || lookup.email, message: ticketMessage }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Не удалось отправить сообщение.');
       setTicketMessage('');
-      await lookupTicket(lookupResult.id, lookup.email);
+      await lookupTicket(lookupResult.id, ownerEmail || lookup.email);
     } catch (messageError) {
       setLookupError(messageError.message || 'Не удалось отправить сообщение.');
     } finally { setTicketMessageBusy(false); }
@@ -686,7 +735,23 @@ export default function HomePage() {
           <BorderBeam borderRadius={26} active={!result}>
             <div className="conversion-card">
             {!intake && !result && <form onSubmit={submit} className="ticket-form studio-ticket-form">
-              <div className="field-row"><label>Email для ответа <em>*</em><TypingInput required type="email" maxLength={254} value={form.email} onChange={change('email')} placeholder="name@company.ru" autoComplete="email" /></label><label>Адрес сайта <span className="optional-label">необязательно</span><TypingInput type="url" maxLength={300} value={form.website_url} onChange={change('website_url')} placeholder="https://ваш-сайт.ru" /></label></div>
+              <div className="field-row"><div className="email-verify">
+                <span className="field-label">Email для ответа <em>*</em></span>
+                <div className="email-verify-row">
+                  <TypingInput required type="email" maxLength={254} value={form.email} disabled={emailVerified} onChange={(event) => { change('email')(event); setEmailStep('idle'); setEmailCode(''); setEmailError(''); }} placeholder="name@company.ru" autoComplete="email" />
+                  <button type="button" className="secondary-button email-verify-button" onClick={requestEmailCode} disabled={emailBusy || emailVerified || !form.email.includes('@')}>
+                    {emailStep === 'sent' ? 'Отправить снова' : 'Получить код'}
+                  </button>
+                </div>
+                {emailStep === 'sent' && (
+                  <div className="email-code-row">
+                    <TypingInput value={emailCode} inputMode="numeric" maxLength={6} autoComplete="one-time-code" onChange={(event) => setEmailCode(event.target.value.replace(/\D/g, ''))} placeholder="Код из письма" />
+                    <button type="button" className="primary-button email-confirm-button" onClick={confirmEmailCode} disabled={emailBusy || emailCode.length !== 6}>Подтвердить</button>
+                  </div>
+                )}
+                {emailVerified && <span className="email-verified">Почта подтверждена</span>}
+                {emailError && <span className="email-error" role="alert">{emailError}</span>}
+              </div><label>Адрес сайта <span className="optional-label">необязательно</span><TypingInput type="url" maxLength={300} value={form.website_url} onChange={change('website_url')} placeholder="https://ваш-сайт.ru" /></label></div>
               <label>Опишите задачу <em>*</em><AutoGrowTextarea submitOnEnter required minLength={12} maxLength={5000} minHeight={104} value={form.message} onChange={change('message')} placeholder="Расскажите, что нужно сделать. Можно кратко — детали ИИ уточнит в диалоге." /></label>
               <label className="honeypot" aria-hidden="true">Не заполняйте<input tabIndex={-1} autoComplete="off" value={form.company_website} onChange={change('company_website')} /></label>
               {error && <div className="error-box" role="alert">{error}</div>}
@@ -750,17 +815,19 @@ export default function HomePage() {
           <div className="lookup-card">
             <div className="lookup-intro">
               <h2>Проверить статус</h2>
-              <p className="muted">Введите email и номер заявки, чтобы увидеть статус и ответ специалиста.</p>
+              <p className="muted">Введите email, чтобы увидеть все свои заявки, или номер заявки и email, с которым она создана.</p>
               <a className="lookup-new-link" href="#request">Нет заявки? Создать обращение →</a>
-          {recentTickets.length > 0 && <div className="recent-tickets"><b>Ваши заявки на этом устройстве</b>{recentTickets.map((ticket) => <button type="button" key={ticket.id} onClick={() => { setLookup({ id: ticket.id, email: ticket.email }); setLookupResult(null); setLookupError(''); }}>№ {ticket.id.slice(0, 8)} · {ticket.email}</button>)}</div>}
+          {recentTickets.length > 0 && <div className="recent-tickets"><b>Ваши заявки на этом устройстве</b>{recentTickets.map((ticket) => <button type="button" key={ticket.id} onClick={() => lookupTicket(ticket.id, ticket.email)}><span className="recent-number">Заявка № {ticket.id.slice(0, 8).toUpperCase()}</span><span className="recent-email">{ticket.email}</span></button>)}</div>}
             </div>
-        <form className="lookup-form" onSubmit={checkReply}>
-          <label>Номер заявки <span className="optional-label">необязательно</span><TypingInput value={lookup.id} onChange={(event) => setLookup((old) => ({ ...old, id: event.target.value }))} placeholder="Например, 4e3f…" /></label>
-          <label>Email<TypingInput required type="email" value={lookup.email} onChange={(event) => setLookup((old) => ({ ...old, email: event.target.value }))} placeholder="name@company.ru" /></label>
+        <form className={`lookup-form${lookup.id.trim() && !lookup.id.includes('@') ? ' has-owner' : ''}`} onSubmit={checkReply}>
+          <label className="lookup-query">Email или номер заявки<TypingInput required value={lookup.id} onChange={(event) => setLookup((old) => ({ ...old, id: event.target.value }))} placeholder="name@company.ru или ac1aa503" /></label>
+          {lookup.id.trim() && !lookup.id.includes('@') && (
+            <label className="lookup-owner-email">Email, с которым создана заявка<TypingInput required type="email" value={lookup.email} onChange={(event) => setLookup((old) => ({ ...old, email: event.target.value }))} placeholder="name@company.ru" /></label>
+          )}
           <ArrowButton variant="secondary" type="submit" disabled={lookupBusy} loading={lookupBusy}>{lookupBusy ? 'Проверяем…' : 'Проверить статус'}</ArrowButton>
           {lookupError && <div className="error-box" role="alert">{lookupError}</div>}
         </form>
-        {lookupChoices.length > 0 && <div className="lookup-choices"><b>Найдены ваши заявки</b>{lookupChoices.map((ticket) => <button type="button" key={ticket.id} onClick={() => { setLookup((old) => ({ ...old, id: ticket.id })); lookupTicket(ticket.id, lookup.email); }}><span>{ticket.subject}</span><small>{statusLabel(ticket.status)} · {new Date(ticket.created_at).toLocaleDateString('ru-RU')}</small></button>)}</div>}
+        {lookupChoices.length > 0 && <div className="lookup-choices"><b>Найдены ваши заявки</b>{lookupChoices.map((ticket) => <button type="button" key={ticket.id} onClick={() => lookupTicket(ticket.id, ownerEmail)}><span>{ticket.subject}</span><small>Заявка № {ticket.id.slice(0, 8).toUpperCase()} · {statusLabel(ticket.status)} · {new Date(ticket.created_at).toLocaleDateString('ru-RU')}</small></button>)}</div>}
         {lookupResult && <div className="lookup-result"><b>Статус: {statusLabel(lookupResult.status)}</b><p>{lookupResult.admin_reply || 'Специалист ещё не ответил. Когда появится ответ, он будет виден здесь.'}</p>
           <div className="ticket-thread" aria-label="Переписка по заявке">
             {(lookupResult.messages || []).length > 0 && (lookupResult.messages || []).map((message) => <div className={`ticket-thread-message ${message.sender}`} key={message.id}><b>{message.sender === 'admin' ? 'Специалист' : 'Вы'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}
