@@ -255,7 +255,6 @@ function LiveProductDemo() {
           </ul>
         </div>
       </div>
-    </div>
   );
 }
 
