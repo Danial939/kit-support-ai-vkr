@@ -1,0 +1,19 @@
+node_modules/
+.next/
+out/
+build/
+.vercel/
+
+# Environment variables — keep real secrets out of Git.
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
