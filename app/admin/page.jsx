@@ -63,6 +63,9 @@ export default function AdminPage() {
   const [copiedPrompt, setCopiedPrompt] = useState('');
   const knownTicketIds = useRef(null);
   const pendingSaves = useRef(0);
+  const [selectedId, setSelectedId] = useState(null);
+  const [draftTones, setDraftTones] = useState({});
+  const [drafting, setDrafting] = useState({});
   const [savingTickets, setSavingTickets] = useState({});
 
   const loadAIStatus = useCallback(async () => {
@@ -248,6 +251,26 @@ export default function AdminPage() {
       setToast(data.assigned ? `Распределено заявок: ${data.assigned}.` : 'Нераспределённых заявок нет.');
     } catch (distributeError) { setError(distributeError.message || 'Ошибка распределения.'); }
     finally { setDistributing(false); }
+  }
+
+  async function generateDraft(ticket) {
+    const id = ticket.id;
+    const tone = draftTones[id] || 'polite';
+    setDrafting((old) => ({ ...old, [id]: true })); setError('');
+    try {
+      const response = await fetch(`/api/admin/tickets/${id}/draft`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tone }),
+        signal: AbortSignal.timeout(40000),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Не удалось сформировать ответ.');
+      setDrafts((old) => ({ ...old, [id]: data.text }));
+      setToast('Черновик ответа готов. Проверьте текст и отправьте.');
+    } catch (draftError) {
+      setError(draftError.message || 'Не удалось сформировать ответ.');
+    } finally {
+      setDrafting((old) => ({ ...old, [id]: false }));
+    }
   }
 
   async function sendClientMessage(id) {
@@ -440,6 +463,99 @@ export default function AdminPage() {
     && (assigneeFilter === 'all' || (assigneeFilter === 'unassigned' ? !ticket.assigned_to : ticket.assigned_to === assigneeFilter))
     && (!overdueOnly || isOverdueTicket(ticket, nowMs)));
   const overdueCount = tickets.filter((ticket) => isOverdueTicket(ticket, nowMs)).length;
+  const activeTicket = visible.find((ticket) => ticket.id === selectedId) || null;
+  const fieldRows = (text) => Math.min(12, Math.max(4, String(text || '').split('\n').length + Math.ceil(String(text || '').length / 85)));
+  const STATUS_LABEL = (value) => STATUS.find(([key]) => key === value)?.[1] || value;
+
+  // Подробная карточка одной выбранной заявки. Анализ ИИ и переписка свёрнуты, чтобы не загромождать страницу.
+  const renderTicketDetail = (ticket) => {
+    const clientName = ticket.clients?.full_name || 'Клиент';
+    const clientEmail = ticket.clients?.email || 'Email не указан';
+    const siteUrl = ticket.client_websites?.url || '';
+    const intake = Array.isArray(ticket.ticket_intakes) ? ticket.ticket_intakes[0] : ticket.ticket_intakes;
+    const conversation = intake?.ticket_intake_messages || [];
+    const clientThread = [...(ticket.ticket_messages || [])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+    const replyText = drafts[ticket.id] ?? '';
+    return (
+      <article className="ticket-detail">
+        <header className="ticket-detail-head">
+          <div>
+            <span className="ticket-id">#{ticket.id.slice(0, 8)}</span>
+            <h3>{ticket.subject}</h3>
+            <p className="muted">{clientName} · {clientEmail}{siteUrl ? ` · ${siteUrl}` : ''}</p>
+          </div>
+          <div className="ticket-detail-meta">
+            <span className={`status-pill status-${ticket.status}`}>{STATUS_LABEL(ticket.status)}</span>
+            {ticket.due_at && <span className={`due-badge${isOverdueTicket(ticket, nowMs) ? ' overdue' : ''}`}>{isOverdueTicket(ticket, nowMs) ? 'Просрочено · ' : 'Срок до '}{dueLabel(ticket.due_at)}</span>}
+          </div>
+        </header>
+
+        <div className="detail-facts">
+          <div><small>Категория</small><b>{ticket.ai_category || '—'}</b></div>
+          <div><small>Приоритет</small><b>{ticket.ai_priority || '—'}</b></div>
+          <div><small>Исполнитель</small><b>{ticket.assigned_specialist?.display_name || 'Не назначен'}</b></div>
+          <div><small>Создана</small><b>{new Date(ticket.created_at).toLocaleString('ru-RU')}</b></div>
+        </div>
+
+        <section className="detail-section">
+          <h4>Обращение клиента</h4>
+          <p className="detail-text">{ticket.message || '—'}</p>
+        </section>
+
+        <div className="detail-controls">
+          <label>Исполнитель<select value={ticket.assigned_to || ''} onChange={(e) => updateTicket(ticket.id, { assigned_to: e.target.value || null })}><option value="">Не назначен</option>{specialists.map((person) => <option key={person.id} value={person.id}>{person.display_name}</option>)}</select></label>
+          <label>Статус<select value={ticket.status} onChange={(e) => updateTicket(ticket.id, { status: e.target.value })}>{STATUS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        </div>
+
+        <section className="reply-block">
+          <div className="reply-head">
+            <label htmlFor={`reply-${ticket.id}`}>Ответ клиенту</label>
+            <span className="char-count">{replyText.length} / 4000</span>
+          </div>
+          <textarea id={`reply-${ticket.id}`} className="reply-textarea" rows={fieldRows(replyText)} maxLength={4000}
+            value={replyText} onChange={(e) => setDrafts((old) => ({ ...old, [ticket.id]: e.target.value }))}
+            placeholder="Напишите ответ или сформируйте черновик." />
+          <div className="reply-tools">
+            <select value={draftTones[ticket.id] || 'polite'} onChange={(e) => setDraftTones((old) => ({ ...old, [ticket.id]: e.target.value }))} aria-label="Тон ответа">
+              <option value="brief">Коротко</option>
+              <option value="polite">Вежливо</option>
+              <option value="detailed">Подробно</option>
+            </select>
+            <button type="button" className="secondary-button" disabled={drafting[ticket.id]} onClick={() => generateDraft(ticket)}>{drafting[ticket.id] ? 'Формируем…' : 'Сформировать ответ'}</button>
+            <button type="button" className="primary-button" disabled={savingTickets[ticket.id] || !replyText.trim()} onClick={() => sendClientMessage(ticket.id)}>Отправить клиенту</button>
+          </div>
+          <p className="muted reply-note">Ответ появится на публичной странице в блоке «Проверить ответ по заявке». Email в прототипе не отправляется.</p>
+        </section>
+
+        {clientThread.length > 0 && (
+          <details className="detail-fold">
+            <summary>Переписка после передачи · {clientThread.length} сообщ.</summary>
+            <div className="ticket-thread admin-thread">{clientThread.map((message) => <div className={`ticket-thread-message ${message.sender}`} key={message.id}><b>{message.sender === 'admin' ? 'Специалист' : 'Клиент'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}</div>
+          </details>
+        )}
+
+        {conversation.length > 0 && (
+          <details className="detail-fold">
+            <summary>Диалог с ИИ-координатором · {conversation.length} сообщ.</summary>
+            <div className="conversation-history-list">{conversation.map((message) => <div className={`history-message ${message.sender}`} key={message.id}><b>{message.sender === 'client' ? 'Клиент' : 'ИИ-координатор'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}</div>
+          </details>
+        )}
+
+        <details className="detail-fold">
+          <summary>Анализ переписки ИИ · полнота {ticket.ai_completeness_score || 0}%</summary>
+          <div className="ai-box ai-analysis-box">
+            <section><h4>1. Суть задачи</h4><p>{ticket.ai_summary || 'Суть задачи пока не сформирована.'}</p></section>
+            <section><h4>2. Подробное описание проекта</h4><p>{ticket.ai_structured_request?.project_description || ticket.ai_structured_request?.problem_or_goal || 'Описание пока не сформировано.'}</p></section>
+            <section><h4>3. Функциональные требования</h4><pre>{ticket.ai_structured_request?.functional_requirements || 'Не указаны.'}</pre></section>
+            <section><h4>4. Дополнительные пожелания</h4><pre>{ticket.ai_structured_request?.additional_wishes || 'Не указаны.'}</pre></section>
+            <section><h4>5. Неуточнённые моменты</h4><pre>{ticket.ai_structured_request?.unknowns || 'Существенных неуточнённых моментов нет.'}</pre></section>
+            <section className="improved-prompt"><div className="prompt-heading"><h4>6. Улучшенный промт</h4><button type="button" className="secondary-button copy-prompt-button" onClick={() => copyPrompt(ticket)}>{copiedPrompt === ticket.id ? 'Скопировано ✓' : 'Копировать промт'}</button></div><pre>{ticket.ai_structured_request?.improved_prompt || ticket.handoff_summary || 'Промт пока не сформирован.'}</pre></section>
+          </div>
+        </details>
+      </article>
+    );
+  };
+
   const unassignedCount = tickets.filter((ticket) => !ticket.assigned_to && !['resolved', 'closed'].includes(ticket.status)).length;
   const newCount = tickets.filter((ticket) => ticket.status === 'new').length;
   const openCount = tickets.filter((ticket) => !['resolved', 'closed'].includes(ticket.status)).length;
@@ -554,46 +670,31 @@ export default function AdminPage() {
         <button className="secondary-button" disabled={busy || distributing} onClick={distributeTickets}>{distributing ? 'Распределяем…' : 'Распределить автоматически'}</button>
       </div>
 
-      <div className="admin-ticket-list">
+      <div className="ticket-table" role="table" aria-label="Список обращений">
+        <div className="ticket-table-head" role="row">
+          <span>Обращение</span><span>Клиент</span><span>Категория</span><span>Приоритет</span><span>Статус</span><span>Исполнитель</span><span>Срок</span>
+        </div>
         {visible.length === 0 && <div className="empty-state">Подтверждённых заявок пока нет. Отправьте тестовое обращение и завершите диалог с ИИ на публичной странице.</div>}
         {visible.map((ticket) => {
-          const clientName = ticket.clients?.full_name || 'Клиент';
-          const clientEmail = ticket.clients?.email || 'Email не указан';
-          const siteUrl = ticket.client_websites?.url || '';
-          const intake = Array.isArray(ticket.ticket_intakes) ? ticket.ticket_intakes[0] : ticket.ticket_intakes;
-          const conversation = intake?.ticket_intake_messages || [];
-          const clientThread = [...(ticket.ticket_messages || [])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+          const active = activeTicket?.id === ticket.id;
+          const overdue = isOverdueTicket(ticket, nowMs);
           return (
-            <article key={ticket.id} className="admin-ticket">
-              <div className="ticket-topline"><span className="ticket-id">#{ticket.id.slice(0, 8)}</span><span className="ticket-date">{new Date(ticket.created_at).toLocaleString('ru-RU')}</span>{ticket.due_at && <span className={`due-badge${isOverdueTicket(ticket, nowMs) ? " overdue" : ""}`}>{isOverdueTicket(ticket, nowMs) ? "Просрочено · " : "Срок до "}{dueLabel(ticket.due_at)}</span>}<span className={`status-pill status-${ticket.status}`}>{STATUS.find(([value]) => value === ticket.status)?.[1] || ticket.status}</span></div>
-              <div className="ticket-title-row">
-                <div><h3>{ticket.subject}</h3><p className="muted">{clientName} · {clientEmail}{siteUrl ? ` · ${siteUrl}` : ''}</p></div>
-                <div className="ai-badges"><span>{ticket.ai_category}</span><span className="priority-badge">Приоритет: {ticket.ai_priority}</span>{ticket.assigned_specialist?.display_name && <span>Специалист: {ticket.assigned_specialist.display_name}</span>}</div>
-              </div>
-              <div className="ticket-body"><small>Первоначальное обращение клиента</small><p>{ticket.message}</p></div>
-              {conversation.length > 0 && <details className="conversation-history" open><summary>Оригинальная переписка · {conversation.length} сообщений</summary><div className="conversation-history-list">{conversation.map((message) => <div className={`history-message ${message.sender}`} key={message.id}><b>{message.sender === 'client' ? 'Клиент' : 'ИИ-координатор'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}</div></details>}
-              <div className="ai-box ai-analysis-box">
-                <div className="ai-box-title">✳ Анализ всей переписки · {ticket.ai_mode === 'ai' ? `ИИ (${ticket.ai_provider || 'API'})` : ticket.ai_mode === 'error' ? 'ошибка API' : 'деморежим'} · полнота {ticket.ai_completeness_score || 0}%</div>
-                <section><h4>1. Суть задачи</h4><p>{ticket.ai_summary || 'Суть задачи пока не сформирована.'}</p></section>
-                <section><h4>2. Подробное описание проекта</h4><p>{ticket.ai_structured_request?.project_description || ticket.ai_structured_request?.problem_or_goal || 'Описание пока не сформировано.'}</p></section>
-                <section><h4>3. Функциональные требования</h4><pre>{ticket.ai_structured_request?.functional_requirements || 'Не указаны.'}</pre></section>
-                <section><h4>4. Дополнительные пожелания</h4><pre>{ticket.ai_structured_request?.additional_wishes || 'Не указаны.'}</pre></section>
-                <section><h4>5. Неуточнённые моменты</h4><pre>{ticket.ai_structured_request?.unknowns || 'Существенных неуточнённых моментов нет.'}</pre></section>
-                <section className="improved-prompt"><div className="prompt-heading"><h4>6. Готовый улучшенный промт</h4><button type="button" className="secondary-button copy-prompt-button" onClick={() => copyPrompt(ticket)}>{copiedPrompt === ticket.id ? 'Скопировано ✓' : 'Копировать промт'}</button></div><pre>{ticket.ai_structured_request?.improved_prompt || ticket.handoff_summary || 'Промт пока не сформирован.'}</pre></section>
-                {ticket.ai_suggested_reply && <p><b>Черновик первого ответа:</b> {ticket.ai_suggested_reply}</p>}
-              </div>
-              {clientThread.length > 0 && <div className="ticket-thread admin-thread"><b>Переписка после передачи заявки</b>{clientThread.map((message) => <div className={`ticket-thread-message ${message.sender}`} key={message.id}><b>{message.sender === 'admin' ? 'Специалист' : 'Клиент'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}</div>}
-              <div className="ticket-actions">
-                <label>Исполнитель<select value={ticket.assigned_to || ''} onChange={(e) => updateTicket(ticket.id, { assigned_to: e.target.value || null })}><option value="">Не назначен</option>{specialists.map((person) => <option key={person.id} value={person.id}>{person.display_name}</option>)}</select></label>
-                <label>Статус<select value={ticket.status} onChange={(e) => updateTicket(ticket.id, { status: e.target.value })}>{STATUS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-                <label className="reply-field">Сообщение клиенту<textarea rows={3} maxLength={4000} value={drafts[ticket.id] ?? ''} onChange={(e) => setDrafts((old) => ({ ...old, [ticket.id]: e.target.value }))} placeholder="Проверьте черновик ИИ, отредактируйте и отправьте сообщение…" /><button type="button" className="use-ai-reply" onClick={() => setDrafts((old) => ({ ...old, [ticket.id]: ticket.ai_suggested_reply || '' }))}>Подставить черновик ИИ ↗</button></label>
-                <button className="primary-button reply-button" disabled={savingTickets[ticket.id] || !(drafts[ticket.id] || '').trim()} onClick={() => sendClientMessage(ticket.id)}>Отправить клиенту ↗</button>
-              </div>
-              <div className="saved-reply"><b>Как это увидит клиент:</b><p>Сообщение появится в блоке «Проверить ответ по заявке» на публичной странице. Email-уведомление в прототипе не отправляется.</p></div>
-            </article>
+            <button key={ticket.id} type="button" role="row" className={`ticket-table-row${active ? ' is-active' : ''}`}
+              aria-expanded={active} onClick={() => setSelectedId(active ? null : ticket.id)}>
+              <span className="cell-main"><b>{ticket.subject}</b><small>#{ticket.id.slice(0, 8)} · {new Date(ticket.created_at).toLocaleDateString('ru-RU')}</small></span>
+              <span>{ticket.clients?.full_name || 'Клиент'}</span>
+              <span>{ticket.ai_category || '—'}</span>
+              <span>{ticket.ai_priority || '—'}</span>
+              <span><i className={`status-dot status-${ticket.status}`} />{STATUS_LABEL(ticket.status)}</span>
+              <span>{ticket.assigned_specialist?.display_name || 'Не назначен'}</span>
+              <span className={overdue ? 'due-text overdue' : 'due-text'}>{ticket.due_at ? dueLabel(ticket.due_at) : '—'}</span>
+            </button>
           );
         })}
       </div>
+
+      {activeTicket && renderTicketDetail(activeTicket)}
+
       <section className="analytics-card" aria-labelledby="analytics-title">
         <div className="filter-row"><h2 id="analytics-title">Аналитика обращений</h2></div>
         <div className="analytics-controls">
