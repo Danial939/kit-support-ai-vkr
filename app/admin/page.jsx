@@ -62,6 +62,8 @@ export default function AdminPage() {
   const [resetSaving, setResetSaving] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState('');
   const knownTicketIds = useRef(null);
+  const pendingSaves = useRef(0);
+  const [savingTickets, setSavingTickets] = useState({});
 
   const loadAIStatus = useCallback(async () => {
     try {
@@ -145,7 +147,11 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (!isLoggedIn) return undefined;
-    const timer = window.setInterval(() => loadTickets(true).catch((err) => setError(err.message)), 10000);
+    const timer = window.setInterval(() => {
+      if (pendingSaves.current > 0) return;
+      loadTickets(true).catch((err) => setError(err.message));
+      loadSpecialists().catch(() => {});
+    }, 10000);
     return () => window.clearInterval(timer);
   }, [isLoggedIn, loadTickets]);
 
@@ -188,17 +194,33 @@ export default function AdminPage() {
   }
 
   async function updateTicket(id, changes) {
-    setBusy(true); setError('');
+    setError('');
+    pendingSaves.current += 1;
+    setSavingTickets((old) => ({ ...old, [id]: true }));
+    // Изменение видно сразу; если сервер вернёт ошибку, список перечитывается и значение откатывается.
+    const optimistic = {};
+    if ('status' in changes) optimistic.status = changes.status;
+    if ('assigned_to' in changes) {
+      optimistic.assigned_to = changes.assigned_to || null;
+      const person = specialists.find((item) => item.id === changes.assigned_to);
+      optimistic.assigned_specialist = person ? { id: person.id, display_name: person.display_name, role: person.role } : null;
+    }
+    setTickets((old) => old.map((ticket) => (ticket.id === id ? { ...ticket, ...optimistic } : ticket)));
     try {
       const response = await fetch(`/api/admin/tickets/${id}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes),
+        signal: AbortSignal.timeout(20000),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Не удалось сохранить изменения.');
-      await loadTickets(false);
       setToast('Изменения по заявке сохранены.');
-    } catch (updateError) { setError(updateError.message || 'Ошибка сохранения.'); }
-    finally { setBusy(false); }
+    } catch (updateError) {
+      setError(updateError.message || 'Ошибка сохранения. Значение возвращено.');
+    } finally {
+      pendingSaves.current -= 1;
+      setSavingTickets((old) => ({ ...old, [id]: false }));
+      if (pendingSaves.current === 0) await loadTickets(false).catch(() => {});
+    }
   }
 
   async function loadSpecialists() {
@@ -434,7 +456,7 @@ export default function AdminPage() {
 
       <section className="admin-header">
         <div><div className="section-kicker">РАБОЧЕЕ ПРОСТРАНСТВО · {ROLE_LABELS[currentUser?.role] || 'Сотрудник'}</div><h1>Обработка заявок</h1><p className="muted">Здравствуйте, {currentUser?.display_name || currentUser?.username}. Новая заявка появляется здесь после того, как клиент ответил на уточнения ИИ и подтвердил сводку.</p></div>
-        <div className="admin-header-actions"><button className="secondary-button" onClick={() => loadTickets(false).catch((err) => setError(err.message))} disabled={busy}>Обновить ↻</button><button className="secondary-button" onClick={enableNotifications}>Уведомления {notificationPermission === 'granted' ? 'включены ✓' : 'включить'}</button></div>
+        <div className="admin-header-actions"><button className="secondary-button" onClick={() => loadTickets(false).catch((err) => setError(err.message))}>Обновить ↻</button><button className="secondary-button" onClick={enableNotifications}>Уведомления {notificationPermission === 'granted' ? 'включены ✓' : 'включить'}</button></div>
       </section>
 
       <section className="agent-status-card">
@@ -565,7 +587,7 @@ export default function AdminPage() {
                 <label>Исполнитель<select value={ticket.assigned_to || ''} onChange={(e) => updateTicket(ticket.id, { assigned_to: e.target.value || null })}><option value="">Не назначен</option>{specialists.map((person) => <option key={person.id} value={person.id}>{person.display_name}</option>)}</select></label>
                 <label>Статус<select value={ticket.status} onChange={(e) => updateTicket(ticket.id, { status: e.target.value })}>{STATUS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
                 <label className="reply-field">Сообщение клиенту<textarea rows={3} maxLength={4000} value={drafts[ticket.id] ?? ''} onChange={(e) => setDrafts((old) => ({ ...old, [ticket.id]: e.target.value }))} placeholder="Проверьте черновик ИИ, отредактируйте и отправьте сообщение…" /><button type="button" className="use-ai-reply" onClick={() => setDrafts((old) => ({ ...old, [ticket.id]: ticket.ai_suggested_reply || '' }))}>Подставить черновик ИИ ↗</button></label>
-                <button className="primary-button reply-button" disabled={busy || !(drafts[ticket.id] || '').trim()} onClick={() => sendClientMessage(ticket.id)}>Отправить клиенту ↗</button>
+                <button className="primary-button reply-button" disabled={savingTickets[ticket.id] || !(drafts[ticket.id] || '').trim()} onClick={() => sendClientMessage(ticket.id)}>Отправить клиенту ↗</button>
               </div>
               <div className="saved-reply"><b>Как это увидит клиент:</b><p>Сообщение появится в блоке «Проверить ответ по заявке» на публичной странице. Email-уведомление в прототипе не отправляется.</p></div>
             </article>

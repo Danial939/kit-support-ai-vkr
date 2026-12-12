@@ -108,6 +108,10 @@ export async function GET(request) {
     return NextResponse.json(summary, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     console.error('Analytics error:', error.message);
-    return NextResponse.json({ error: 'Не удалось сформировать аналитику.' }, { status: 500 });
+    // Чаще всего причина в том, что не выполнены миграции v11 (исполнитель) или v15 (сроки).
+    if (/does not exist|could not find|relationship|column/i.test(error.message)) {
+      return NextResponse.json({ error: 'В базе не хватает полей для аналитики. Выполните в Supabase SQL Editor миграции migrate_v11_atomic_handoff.sql и migrate_v15_assignment_sla_analytics.sql, затем обновите страницу.' }, { status: 500 });
+    }
+    return NextResponse.json({ error: `Не удалось сформировать аналитику: ${error.message}` }, { status: 500 });
   }
 }

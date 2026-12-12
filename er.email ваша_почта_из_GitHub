@@ -1,0 +1,17 @@
+[33mcommit 7cff507f4cd2609f56763f8240441faa91a045e9[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32madd-v7-features[m[33m)[m
+Author: Danial939 <ваша_почта_из_GitHub>
+Date:   Sat Dec 12 21:51:45 2026 +0300
+
+    Add: распределение заявок, сроки исполнения, аналитика
+
+ app/admin/page.jsx                                | 101 [32m++++++++++++++++++[m[31m-[m
+ app/api/admin/analytics/route.js                  | 113 [32m++++++++++++++++++++++[m
+ app/api/admin/staff/route.js                      |  19 [32m++++[m
+ app/api/admin/tickets/[id]/route.js               |  17 [32m+++[m[31m-[m
+ app/api/admin/tickets/distribute/route.js         |  48 [32m+++++++++[m
+ app/globals.css                                   |  26 [32m+++++[m
+ lib/sla.js                                        |  19 [32m++++[m
+ supabase/migrate_v15_assignment_sla_analytics.sql |  40 [32m++++++++[m
+ supabase/migrate_v9_assignment_sla_analytics.sql  |  22 [32m+++++[m
+ supabase/schema.sql                               |   6 [32m++[m
+ 10 files changed, 408 insertions(+), 3 deletions(-)
