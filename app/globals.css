@@ -1510,3 +1510,29 @@ a.status-owner:hover { border-color: rgba(83, 109, 73, .4); background: #fbfbf6;
   .studio-site .story-answer span:first-child { white-space: normal; font-size: 15px; line-height: 1.35; overflow: visible; text-overflow: clip; }
   .studio-site .story-send { flex: 0 0 40px; width: 40px; height: 40px; }
 }
+
+/* ===== Распределение, сроки и аналитика ===== */
+.due-badge {
+  display: inline-block; padding: 4px 10px; border-radius: 999px;
+  border: 1px solid var(--line, #e5ece9); background: var(--paper, #fbfdfc);
+  color: var(--muted, #68736e); font-size: 11px; font-weight: 600; margin-right: 8px;
+}
+.due-badge.overdue { color: var(--red, #a33d36); border-color: var(--red, #a33d36); background: #fff; }
+.assignee-toolbar {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; margin: 0 0 18px;
+  padding: 14px 16px; border: 1px solid var(--line, #e5ece9); border-radius: 12px; background: var(--paper, #fbfdfc);
+}
+.assignee-toolbar label { display: grid; gap: 6px; font-size: 12px; font-weight: 600; }
+.assignee-toolbar select { min-width: 220px; border: 1px solid var(--line, #e5ece9); border-radius: 8px; padding: 9px 10px; background: #fff; }
+.overdue-toggle { display: flex !important; align-items: center; gap: 8px; }
+.analytics-card { margin-top: 36px; padding: 26px 28px; border: 1px solid var(--line, #e5ece9); border-radius: 14px; background: #fff; }
+.analytics-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; margin-bottom: 18px; }
+.analytics-controls label { display: grid; gap: 6px; font-size: 12px; font-weight: 600; }
+.analytics-controls input { border: 1px solid var(--line, #e5ece9); border-radius: 8px; padding: 9px 10px; }
+.analytics-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 18px 0; }
+.analytics-table { border: 1px solid var(--line, #e5ece9); border-radius: 10px; padding: 14px 16px; margin: 14px 0; overflow-x: auto; }
+.analytics-table h3 { margin: 0 0 10px; font-size: 14px; }
+.analytics-table table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.analytics-table td, .analytics-table th { padding: 7px 6px; border-bottom: 1px solid var(--line, #e5ece9); text-align: left; }
+.analytics-table td:last-child, .analytics-table th:last-child { text-align: right; }
+@media (max-width: 900px) { .analytics-grid { grid-template-columns: 1fr; } .analytics-card { padding: 18px; } }

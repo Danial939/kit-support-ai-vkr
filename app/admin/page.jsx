@@ -42,6 +42,18 @@ export default function AdminPage() {
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [newUser, setNewUser] = useState({ username: '', display_name: '', password: '', role: 'agent' });
   const [adminUsers, setAdminUsers] = useState([]);
+  const [specialists, setSpecialists] = useState([]);
+  const [assigneeFilter, setAssigneeFilter] = useState('all');
+  const [overdueOnly, setOverdueOnly] = useState(false);
+  const [distributing, setDistributing] = useState(false);
+  const [analytics, setAnalytics] = useState(null);
+  const [analyticsError, setAnalyticsError] = useState('');
+  const [analyticsRange, setAnalyticsRange] = useState(() => {
+    const to = new Date();
+    const from = new Date(to.getTime() - 29 * 24 * 3600 * 1000);
+    const iso = (date) => date.toISOString().slice(0, 10);
+    return { from: iso(from), to: iso(to) };
+  });
   const [userSaving, setUserSaving] = useState(false);
   const [userError, setUserError] = useState('');
   const [resetTarget, setResetTarget] = useState(null);
@@ -99,6 +111,8 @@ export default function AdminPage() {
     setIsLoggedIn(true);
     setAuthMode('ready');
     await loadAIStatus();
+    await loadSpecialists();
+    await loadAnalytics().catch(() => {});
     if (user?.role === 'owner') await loadUsers();
   }, [loadTickets, loadAIStatus, loadUsers]);
 
@@ -185,6 +199,33 @@ export default function AdminPage() {
       setToast('Изменения по заявке сохранены.');
     } catch (updateError) { setError(updateError.message || 'Ошибка сохранения.'); }
     finally { setBusy(false); }
+  }
+
+  async function loadSpecialists() {
+    const response = await fetch('/api/admin/staff', { cache: 'no-store' });
+    if (!response.ok) return;
+    const data = await response.json();
+    setSpecialists(data.staff || []);
+  }
+
+  async function loadAnalytics(range = analyticsRange) {
+    setAnalyticsError('');
+    const response = await fetch(`/api/admin/analytics?from=${range.from}&to=${range.to}`, { cache: 'no-store' });
+    const data = await response.json();
+    if (!response.ok) { setAnalyticsError(data.error || 'Не удалось загрузить аналитику.'); return; }
+    setAnalytics(data);
+  }
+
+  async function distributeTickets() {
+    setDistributing(true); setError('');
+    try {
+      const response = await fetch('/api/admin/tickets/distribute', { method: 'POST' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Не удалось распределить заявки.');
+      await loadTickets(false);
+      setToast(data.assigned ? `Распределено заявок: ${data.assigned}.` : 'Нераспределённых заявок нет.');
+    } catch (distributeError) { setError(distributeError.message || 'Ошибка распределения.'); }
+    finally { setDistributing(false); }
   }
 
   async function sendClientMessage(id) {
@@ -368,7 +409,16 @@ export default function AdminPage() {
     );
   }
 
-  const visible = tickets.filter((ticket) => filter === 'all' || ticket.status === filter);
+  const isOverdueTicket = (ticket, nowMs = Date.now()) => Boolean(ticket.due_at)
+    && ['new', 'accepted', 'in_progress', 'waiting_client'].includes(ticket.status)
+    && new Date(ticket.due_at).getTime() < nowMs;
+  const dueLabel = (iso) => new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const nowMs = Date.now();
+  const visible = tickets.filter((ticket) => (filter === 'all' || ticket.status === filter)
+    && (assigneeFilter === 'all' || (assigneeFilter === 'unassigned' ? !ticket.assigned_to : ticket.assigned_to === assigneeFilter))
+    && (!overdueOnly || isOverdueTicket(ticket, nowMs)));
+  const overdueCount = tickets.filter((ticket) => isOverdueTicket(ticket, nowMs)).length;
+  const unassignedCount = tickets.filter((ticket) => !ticket.assigned_to && !['resolved', 'closed'].includes(ticket.status)).length;
   const newCount = tickets.filter((ticket) => ticket.status === 'new').length;
   const openCount = tickets.filter((ticket) => !['resolved', 'closed'].includes(ticket.status)).length;
   const aiEnabled = Boolean(aiStatus?.configured && aiStatus?.enabled);
@@ -464,11 +514,23 @@ export default function AdminPage() {
         <div className="stat-card"><span>Всего заявок</span><b>{tickets.length}</b></div>
         <div className="stat-card"><span>Новые</span><b>{newCount}</b></div>
         <div className="stat-card"><span>Открытые</span><b>{openCount}</b></div>
+        <div className="stat-card"><span>Просрочено</span><b>{overdueCount}</b></div>
+        <div className="stat-card"><span>Без исполнителя</span><b>{unassignedCount}</b></div>
         <div className="stat-card"><span>Решённые</span><b>{tickets.filter((ticket) => ['resolved', 'closed'].includes(ticket.status)).length}</b></div>
       </div>
 
       {error && <div className="error-box" role="alert">{error}</div>}
       <div className="filter-row"><h2>Входящие обращения <span className="inbox-count">{visible.length}</span></h2><select value={filter} onChange={(e) => setFilter(e.target.value)}><option value="all">Все статусы</option>{STATUS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
+
+      <div className="assignee-toolbar">
+        <label>Исполнитель<select value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)}>
+          <option value="all">Все исполнители</option>
+          <option value="unassigned">Без исполнителя</option>
+          {specialists.map((person) => <option key={person.id} value={person.id}>{person.display_name}</option>)}
+        </select></label>
+        <label className="overdue-toggle"><input type="checkbox" checked={overdueOnly} onChange={(e) => setOverdueOnly(e.target.checked)} /> Только просроченные</label>
+        <button className="secondary-button" disabled={busy || distributing} onClick={distributeTickets}>{distributing ? 'Распределяем…' : 'Распределить автоматически'}</button>
+      </div>
 
       <div className="admin-ticket-list">
         {visible.length === 0 && <div className="empty-state">Подтверждённых заявок пока нет. Отправьте тестовое обращение и завершите диалог с ИИ на публичной странице.</div>}
@@ -481,7 +543,7 @@ export default function AdminPage() {
           const clientThread = [...(ticket.ticket_messages || [])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
           return (
             <article key={ticket.id} className="admin-ticket">
-              <div className="ticket-topline"><span className="ticket-id">#{ticket.id.slice(0, 8)}</span><span className="ticket-date">{new Date(ticket.created_at).toLocaleString('ru-RU')}</span><span className={`status-pill status-${ticket.status}`}>{STATUS.find(([value]) => value === ticket.status)?.[1] || ticket.status}</span></div>
+              <div className="ticket-topline"><span className="ticket-id">#{ticket.id.slice(0, 8)}</span><span className="ticket-date">{new Date(ticket.created_at).toLocaleString('ru-RU')}</span>{ticket.due_at && <span className={`due-badge${isOverdueTicket(ticket, nowMs) ? " overdue" : ""}`}>{isOverdueTicket(ticket, nowMs) ? "Просрочено · " : "Срок до "}{dueLabel(ticket.due_at)}</span>}<span className={`status-pill status-${ticket.status}`}>{STATUS.find(([value]) => value === ticket.status)?.[1] || ticket.status}</span></div>
               <div className="ticket-title-row">
                 <div><h3>{ticket.subject}</h3><p className="muted">{clientName} · {clientEmail}{siteUrl ? ` · ${siteUrl}` : ''}</p></div>
                 <div className="ai-badges"><span>{ticket.ai_category}</span><span className="priority-badge">Приоритет: {ticket.ai_priority}</span>{ticket.assigned_specialist?.display_name && <span>Специалист: {ticket.assigned_specialist.display_name}</span>}</div>
@@ -500,6 +562,7 @@ export default function AdminPage() {
               </div>
               {clientThread.length > 0 && <div className="ticket-thread admin-thread"><b>Переписка после передачи заявки</b>{clientThread.map((message) => <div className={`ticket-thread-message ${message.sender}`} key={message.id}><b>{message.sender === 'admin' ? 'Специалист' : 'Клиент'}</b><p>{message.content}</p><small>{new Date(message.created_at).toLocaleString('ru-RU')}</small></div>)}</div>}
               <div className="ticket-actions">
+                <label>Исполнитель<select value={ticket.assigned_to || ''} onChange={(e) => updateTicket(ticket.id, { assigned_to: e.target.value || null })}><option value="">Не назначен</option>{specialists.map((person) => <option key={person.id} value={person.id}>{person.display_name}</option>)}</select></label>
                 <label>Статус<select value={ticket.status} onChange={(e) => updateTicket(ticket.id, { status: e.target.value })}>{STATUS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
                 <label className="reply-field">Сообщение клиенту<textarea rows={3} maxLength={4000} value={drafts[ticket.id] ?? ''} onChange={(e) => setDrafts((old) => ({ ...old, [ticket.id]: e.target.value }))} placeholder="Проверьте черновик ИИ, отредактируйте и отправьте сообщение…" /><button type="button" className="use-ai-reply" onClick={() => setDrafts((old) => ({ ...old, [ticket.id]: ticket.ai_suggested_reply || '' }))}>Подставить черновик ИИ ↗</button></label>
                 <button className="primary-button reply-button" disabled={busy || !(drafts[ticket.id] || '').trim()} onClick={() => sendClientMessage(ticket.id)}>Отправить клиенту ↗</button>
@@ -509,6 +572,40 @@ export default function AdminPage() {
           );
         })}
       </div>
+      <section className="analytics-card" aria-labelledby="analytics-title">
+        <div className="filter-row"><h2 id="analytics-title">Аналитика обращений</h2></div>
+        <div className="analytics-controls">
+          <label>С даты<input type="date" value={analyticsRange.from} onChange={(e) => setAnalyticsRange((old) => ({ ...old, from: e.target.value }))} /></label>
+          <label>По дату<input type="date" value={analyticsRange.to} onChange={(e) => setAnalyticsRange((old) => ({ ...old, to: e.target.value }))} /></label>
+          <button className="secondary-button" onClick={() => loadAnalytics(analyticsRange).catch((err) => setAnalyticsError(err.message))}>Показать</button>
+          <a className="secondary-button" href={`/api/admin/analytics?format=csv&from=${analyticsRange.from}&to=${analyticsRange.to}`}>Выгрузить CSV</a>
+        </div>
+        {analyticsError && <div className="error-box" role="alert">{analyticsError}</div>}
+        {analytics && (
+          <>
+            <div className="stats-grid">
+              <div className="stat-card"><span>Заявок за период</span><b>{analytics.total}</b></div>
+              <div className="stat-card"><span>Открытых сейчас</span><b>{analytics.open}</b></div>
+              <div className="stat-card"><span>Просрочено сейчас</span><b>{analytics.overdueOpen}</b></div>
+              <div className="stat-card"><span>Решено за период</span><b>{analytics.resolvedInPeriod}</b></div>
+              <div className="stat-card"><span>Соблюдение срока</span><b>{analytics.slaOnTimePercent === null ? '—' : `${analytics.slaOnTimePercent}%`}</b></div>
+              <div className="stat-card"><span>Среднее время ответа, ч</span><b>{analytics.avgFirstResponseHours ?? '—'}</b></div>
+              <div className="stat-card"><span>Среднее время решения, ч</span><b>{analytics.avgResolutionHours ?? '—'}</b></div>
+            </div>
+            <div className="analytics-grid">
+              {[['По статусам', analytics.byStatus], ['По категориям', analytics.byCategory], ['По приоритетам', analytics.byPriority]].map(([title, values]) => (
+                <div key={title} className="analytics-table"><h3>{title}</h3><table><tbody>{Object.entries(values).map(([name, count]) => <tr key={name}><td>{name}</td><td>{count}</td></tr>)}</tbody></table></div>
+              ))}
+            </div>
+            <div className="analytics-table"><h3>По исполнителям</h3>
+              <table><thead><tr><th>Исполнитель</th><th>Всего</th><th>Решено</th><th>Просрочено</th></tr></thead>
+                <tbody>{analytics.byAssignee.map((row) => <tr key={row.name}><td>{row.name}</td><td>{row.total}</td><td>{row.resolved}</td><td>{row.overdue}</td></tr>)}</tbody></table>
+            </div>
+            <p className="muted">Период: {analytics.period.from} — {analytics.period.to}. Сроки: Критический 4 ч, Высокий 24 ч, Средний 72 ч, Низкий 120 ч от создания заявки.</p>
+          </>
+        )}
+      </section>
+
       <footer><span>Демонстрационный учебный прототип</span><a href="/">На главную ↑</a></footer>
     </main>
   );

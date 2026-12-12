@@ -21,7 +21,22 @@ export async function PATCH(request, { params }) {
       update.admin_reply = reply || null;
       update.replied_at = reply ? new Date().toISOString() : null;
     }
-    const { data, error } = await getSupabase().from('tickets').update(update).eq('id', id).select('id, status, admin_reply, replied_at').single();
+    // Исполнитель: только активный сотрудник; пустое значение снимает назначение.
+    if (body.assigned_to !== undefined) {
+      const assignee = body.assigned_to ? String(body.assigned_to) : null;
+      if (assignee) {
+        const { data: staff } = await getSupabase().from('admin_users').select('id').eq('id', assignee).eq('is_active', true).maybeSingle();
+        if (!staff) return NextResponse.json({ error: 'Исполнитель не найден или отключён.' }, { status: 400 });
+      }
+      update.assigned_to = assignee;
+    }
+    // Время первого ответа и решения нужно для аналитики и контроля сроков.
+    const supabase = getSupabase();
+    const { data: current, error: currentError } = await supabase.from('tickets').select('first_response_at').eq('id', id).single();
+    if (currentError) throw new Error(currentError.message);
+    if (body.admin_reply !== undefined && update.replied_at && !current?.first_response_at) update.first_response_at = update.replied_at;
+    if (body.status !== undefined) update.resolved_at = ['resolved', 'closed'].includes(body.status) ? new Date().toISOString() : null;
+    const { data, error } = await supabase.from('tickets').update(update).eq('id', id).select('id, status, admin_reply, replied_at, assigned_to, due_at').single();
     if (error) throw new Error(error.message);
     return NextResponse.json({ ticket: data });
   } catch (error) {

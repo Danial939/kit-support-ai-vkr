@@ -258,3 +258,9 @@ end;
 $$;
 revoke all on function public.submit_intake_to_specialist(uuid, text, boolean, text) from public, anon, authenticated;
 grant execute on function public.submit_intake_to_specialist(uuid, text, boolean, text) to service_role;
+
+-- V15 (для новых установок): сроки исполнения, время первого ответа и решения.
+alter table public.tickets add column if not exists due_at timestamptz;
+alter table public.tickets add column if not exists first_response_at timestamptz;
+alter table public.tickets add column if not exists resolved_at timestamptz;
+create index if not exists tickets_due_at_idx on public.tickets (due_at);
